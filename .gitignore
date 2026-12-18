@@ -1,0 +1,34 @@
+# Dependencies and build outputs
+node_modules/
+dist/
+coverage/
+
+# Packed artifacts and local backups
+*.tgz
+*.orig
+*.orig.js
+*.bak
+*.tmp
+backups/
+
+# Credentials and environment files
+.env
+.env.*
+.credentials.yaml
+*.pem
+*.key
+
+# Local DSH state, logs, and runtime files
+.dsh/
+state.json
+status.json
+logs/
+*.log
+
+# Editors and OS files
+.DS_Store
+.idea/
+.vscode/
+
+# Internal-only verification copies (never publish)
+docs/*.internal.md

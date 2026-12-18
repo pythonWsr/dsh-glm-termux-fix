@@ -1,0 +1,190 @@
+# dsh-glm-termux-fix
+
+Termux / DSH `0.3.0-rc.1` 下的 GLM/智谱路由修复插件。当前版本 **1.1.0**。
+
+仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>  
+变更记录：[CHANGELOG.md](CHANGELOG.md)
+
+它处理与 GLM 路由相关的三件事：
+
+1. **FR-1 用户文本内容兼容**：让 `openai-completions` 转换器把**纯文本 user 消息**按普通字符串下发，而不是内容数组，兼容新会话与旧会话恢复。
+2. **FR-2 读取权限澄清**：仅对 GLM/智谱路由补充 system prompt 说明，避免模型误把“写入/删除安全规则”当成“禁止读取”，直接尝试 `read`。
+3. **FR-4 只读诊断命令主动执行**：仅对 GLM/智谱路由补充 system prompt 说明，要求模型把用户明确要求的只读诊断命令（如 `git status`、`gh run list`）直接用 `bash` 执行并回报，而不是把命令贴给用户；写入/编辑/删除/修复仍遵守真实审批规则。
+
+插件不修改 provider 凭据、模型列表、真实权限/审批策略或会话事件格式；不打印 API key，不记录文件正文。
+
+## 环境兼容性
+
+| 项目 | 已验证值 |
+|---|---|
+| 平台 | Termux / Android |
+| DSH | `0.3.0-rc.1`（`engines.dsh: ^0.3.0-rc.1`） |
+| Profile | `web` |
+| `@earendil-works/pi-ai` | `1.10.0` |
+| GLM 路由 | `glm`，模型 `glm-4-flash`，`openai-completions` |
+| 典型 provider 名 | `glm`、`zai`、`zhipuai`、`zhipu`（可配置；名称含 `glm`/`zhipu` 也会匹配） |
+
+DSH 或 pi-ai 升级后，先运行 `node scripts/patch-pi-ai.mjs status`：补丁被覆盖会显示 `missing`，上游代码变化导致无法安全匹配会显示 `unsupported`，后者不会自动改动文件。
+
+## 安装
+
+克隆仓库后，把检出目录作为本地 bundle 安装到 `web` profile：
+
+```bash
+git clone https://github.com/pythonWsr/dsh-glm-termux-fix.git
+```
+
+```text
+Plugins（插件）页面 → 添加插件（Add plugin）→ 选择本地目录
+<checkout-dir>
+```
+
+或由具备权限的会话调用 `plugin_manager` 的 `install_bundle`，`target` 传入该目录的绝对路径。安装后检查 Plugins 行是否启用；若 DSH 提示需要重启，请从外部重启 `dsh web`（本插件不会杀死当前进程）。
+
+**更新**：保持检出目录不变，执行 `git pull --ff-only` 后，在 Plugins 页面重新加载/切换该插件，或由 `plugin_manager` 对插件行执行 `set_plugin`（`enabled: true`）。本插件不含构建步骤，所以本地 `link:` 安装会在重载后直接使用新代码。版本说明见 [CHANGELOG.md](CHANGELOG.md)。
+
+**重要前提**：FR-1 的兼容修改落在上游 `@earendil-works/pi-ai` 文件上（原因见下）。`autoPatchUpstream` 默认关闭，插件默认只**检测和报告**，不会自动改写上游文件。如果环境中已有手工补丁，插件会识别并在日志/状态中标记为 `applied`（`origin=legacy`）；全新环境或升级覆盖后，先执行：
+
+```bash
+cd <checkout-dir>
+node scripts/patch-pi-ai.mjs apply   # 幂等；首次会备份原文件
+```
+
+或把 `autoPatchUpstream` 设为 `true` 后重启 DSH，由插件在激活时自动应用（会先备份）。
+
+## 配置项
+
+配置在 profile 的用户 patch 层（`$DSH_HOME/profiles/web/cordis.patch.yml`）中覆盖，默认值如下：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `textContentCompat` | `true` | 启用 FR-1 兼容层（需要 pi-ai 补丁存在或允许自动补齐） |
+| `readPermissionClarification` | `true` | 启用 FR-2 读取权限澄清段 |
+| `readPermissionHint` | 内置文本 | 读取权限澄清段文案；设为空字符串即不输出 |
+| `readOnlyCommandExecution` | `true` | 启用 FR-4 只读诊断命令说明段 |
+| `readOnlyCommandHint` | 内置文本 | 只读诊断命令说明段文案；设为空字符串即不输出 |
+| `diagnostics` | `true` | 是否向 DSH 日志输出激活/补丁状态；补丁缺失或无法识别等警告始终输出 |
+| `autoPatchUpstream` | `false` | 是否允许激活时自动应用/回滚上游 pi-ai 补丁（操作前备份） |
+| `upstreamPiAiFile` | `""` | 可选：显式指定已安装的 `pi-ai/dist/api/openai-completions.js` |
+| `glmProviderNames` | `["glm","zai","zhipuai","zhipu"]` | 需要提示段的路由名；名称含 `glm`/`zhipu` 也匹配 |
+
+在用户 patch 层覆盖示例：
+
+```yaml
+- id: dsh-glm-termux-fix
+  name: dsh-glm-termux-fix
+  config:
+    textContentCompat: true
+    readPermissionClarification: true
+    readOnlyCommandExecution: true
+    diagnostics: true
+    autoPatchUpstream: true
+```
+
+注意：按 DSH 的 patch 语义，同 id 的配置覆盖会替换整个 `config`；覆盖时请把需要的键都写上（未写的键由插件 schema 默认值补齐）。设置 `readOnlyCommandExecution: false` 或把 `readOnlyCommandHint` 设为空字符串，即可只关闭 FR-4 提示段，不影响 FR-2。
+
+## FR-1：为什么必须修补上游 pi-ai
+
+当前 DSH `0.3.0-rc.1` 的核查结论（源码路径为安装目录下的 `node_modules`）：
+
+- `@deepseek-ai/dsh-llm-pi-ai` 的 `toPiContext` 对每条 user 消息都调用 `textBlocks(message.content)`，即使只有一段文本也生成为数组。
+- 因此 `@earendil-works/pi-ai@1.10.0` 的 `openai-completions.js` 里 `typeof msg.content === "string"` 分支不会被 DSH 触发，纯文本 user 消息走到数组分支，被序列化成 `content: [{type:"text",text:"..."}]`。
+- 该文件在 `openai-completions` 协议下**没有**可切换的 `compat` 选项来处理这种情况。
+- `llm/stream` 监听器的 `options` 在 agent loop 中由 `Object.freeze` + 消息 `deepFreeze` 固定，且 `next()` 不接收改写后的参数，不能在插件侧安全重写请求体。
+- `llm.registerAdapter` 不能覆盖已由 `dsh-llm-pi-ai` 注册的 `glm` 路由（同名路由冲突会失败）。
+
+所以插件保留了对 pi-ai 的上游补丁路线，但把它做成可检测、可备份、可回滚、可重复应用、失败不破坏的管理流程：
+
+- 只改 `convertMessages` 中 `if (content.length === 0)` 之后的 user 分支；纯文本时合并为字符串，含图片等非文本块时保留数组；system/assistant/tool 不改。
+- 先匹配 pi-ai `1.10.0` 的精确代码结构；匹配不上返回 `unsupported` 并且**不写文件**。
+- 写入前把原文件复制到 `$DSH_HOME/dsh-glm-termux-fix/backups/openai-completions-<版本>.orig.js`（权限 0600）；写入采用临时文件 + rename（不可 rename 时回退为原地写）。
+- 补丁带 `// dsh-glm-termux-fix:` 标记；也识别已有的手工补丁标记 `// dsh-termux-fix:`，识别为“已满足”，**不会再次叠加修改**。
+- 回滚优先使用与当前文件逐字节校验过的备份；没有可用备份时按已知补丁结构反向还原。
+- 运行时生效需要重启 DSH（或至少在 pi-ai 模块尚未被加载时激活）；补丁本身不会改变会话日志格式，旧会话恢复时按原日志重建请求，再由补丁转换发送。
+
+命令行：
+
+```bash
+node scripts/patch-pi-ai.mjs status   # 只读：显示文件、pi-ai 版本、补丁状态/来源/sha256
+node scripts/patch-pi-ai.mjs apply    # 幂等应用；已应用则不变
+node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
+```
+
+## FR-2：读取权限澄清
+
+插件通过 `ctx.systemPrompt.section()` 注册 section `dsh-glm-termux-fix:read-permission`（order 10500，`interpolate: false`）。其文本提供者在每次组装时读取 `AssembleContext.modelSelection`（DSH 0.3.0-rc.1 的 `AssembleContext` 扩展字段），只有路由匹配 GLM/智谱时才输出文案；其它路由输出空字符串，不进入提示词。
+
+内置文案表达：
+
+- 需要读取文件时直接调用 `read`，包括工作区外路径；
+- 读取不受本会话写入/编辑/删除安全规则限制；
+- 不要先声称“权限不足”；
+- 如果 `read` 工具本身返回错误，按真实错误报告，不要臆测权限。
+
+它**不修改**真实权限策略、审批策略或工具行为；写入/删除保护仍由 DSH 原有机制决定。可用 `readPermissionClarification: false` 关闭，或直接替换 `readPermissionHint`。
+
+## FR-4：只读诊断命令主动执行
+
+插件新增 section `dsh-glm-termux-fix:read-only-commands`（order 10510，`interpolate: false`），同样只在 GLM/智谱路由上输出。内置文案表达：
+
+- 用户明确要求执行只读诊断命令（例如 `git status`、`gh run list`）时，直接调用 `bash` 并报告结果；
+- 不要把可执行的只读命令只写在回复里让用户运行；
+- 只有写入、编辑、删除、修复动作需要等待用户批准；只读检查无需额外审批；
+- 如果命令因参数/用法出错，读取工具输出并自行用 `--help` 等方式纠正，不要把失败命令直接退给用户；
+- 它不改变真实权限或审批规则，也不鼓励跳过用户对写操作/修复的批准；
+- 调用 `bash` 时仅在 `workdir` 确实为已存在目录时才传入，否则省略并优先使用绝对路径（可选的 P2 提示）。
+
+关闭方式：`readOnlyCommandExecution: false`，或把 `readOnlyCommandHint` 设为空字符串。该能力是提示层约束，不拦截或强制工具调用；不能保证 `glm-4-flash` 永远主动调用工具或永远写对第三方 CLI 参数。
+
+## 诊断与状态
+
+- 日志（`diagnostics: true` 时）：激活摘要、pi-ai 补丁状态/来源/文件路径、补丁缺失时的可执行修复提示。不含密钥、凭据或文件正文。
+- 状态文件：`$DSH_HOME/dsh-glm-termux-fix/status.json`（最近一次激活的配置摘要、补丁状态、注册的提示段）。
+- 插件状态：`$DSH_HOME/dsh-glm-termux-fix/state.json`（最后解析路径、补丁来源、备份路径；用于回滚和升级后诊断）。
+- 备份目录：`$DSH_HOME/dsh-glm-termux-fix/backups/`。
+
+## 卸载、重装与回滚
+
+1. 在 Plugins 页面移除 `GLM Termux 修复`（或由 `plugin_manager` 的 `remove_bundle` 移除）。
+2. 若插件或手工步骤曾修改上游 pi-ai，且希望恢复原始行为，运行 `node scripts/patch-pi-ai.mjs revert`，然后重启 DSH。若补丁是插件自动应用的，插件卸载后补丁**不会自动消失**，因为 pi-ai 可能已被其它 provider 使用；脚本会明确显示当前状态。
+3. 重装后运行 `status` 与 `apply` 即可恢复；命令均幂等。
+
+如果希望自动恢复，可在卸载前把 `autoPatchUpstream` 设为 `true` 且 `textContentCompat: false`，重启激活时插件会按备份还原，然后再卸载。
+
+## 从手工 pi-ai 补丁迁移
+
+- 插件识别已有的手工补丁标记 `// dsh-termux-fix:`，检测为 `applied` / `origin=legacy`，不重复修改、不改写其标记；FR-1 立即可用。
+- 手工补丁通常不在 `dsh-termux` 的自动重放补丁集合中；若 `dsh update` 覆盖了 pi-ai，插件会报告 `missing`，需要运行本插件的 `apply` 命令，或开启 `autoPatchUpstream` 后重启。插件不会静默当作已修复。
+- 若需要回滚手工补丁：`node scripts/patch-pi-ai.mjs revert`（会先按已知结构生成原始备份再还原）。
+
+## 验证清单
+
+1. `node --check` 所有 JS 文件通过。
+2. `node scripts/patch-pi-ai.mjs status` 显示 `applied`（已有手工补丁时为 `origin: legacy`）。
+3. 安装到 `web` profile 后，重启并确认 Plugins 中存在已启用的 `dsh-glm-termux-fix` 行。
+4. 在 `glm-4-flash` 会话中请求读取工作区外文件，模型应发起 `read` 工具调用并返回内容；继续提问验证多轮与旧会话恢复。
+5. 在 `glm-4-flash` 会话中明确要求调用 `bash` 执行只读诊断命令（例如 `gh run list --status failure --limit 10`），模型应直接发起 `bash` 调用并回报结果，而不是只输出命令。涉及修改/修复的请求仍应等待用户批准。
+6. 非 GLM 会话（如 `deepseek-flash`）工具调用无回归，且其系统提示不含本插件 section。
+7. 将 `readPermissionClarification` 或 `readOnlyCommandExecution` 设为 `false`（或把对应 hint 设为 `""`）后重载/重启，对应提示段不再输出；将 `textContentCompat` 设为 `false` 且 `autoPatchUpstream: true` 后重启，`status` 应回到 `missing` / 原始行为。
+8. 公开验证记录（已脱敏）见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+
+## 已知限制
+
+- FR-1 依赖上游文件修改；任何 pi-ai 升级都可能改变代码布局，插件会报告 `unsupported` 而不是猜测性修改，需要更新插件或手工处理。
+- 该补丁对所有走 `openai-completions` 的路由生效（纯文本 user 内容改为字符串），不止 `glm`；已验证当前环境的非 GLM 路由无回归。若未来某路由确实依赖数组形式的纯文本 user 内容，可先关闭兼容层并反馈。
+- 切换配置后 pi-ai 已加载的进程不会热替换已加载模块，通常需要重启 DSH 才能让补丁的开关生效；FR-2/FR-4 提示段在插件重载后即时生效。
+- FR-4 只修改提示文本，不拦截或强制工具调用；模型仍可能偶尔不调用工具或写错 CLI 参数。
+- 未提供独立 UI 面板；状态通过日志、`status.json` 和命令行输出查看。
+- 本插件不负责提升模型通用推理能力或修复所有幻觉。
+- 公开验证记录中的本机路径、真实会话 ID 与内部运行状态已脱敏或不入库。
+
+## 安全说明
+
+- 不读取、不打印 API key、token 或任何凭据文件内容。
+- 不删除用户数据；状态与备份只写入 `$DSH_HOME/dsh-glm-termux-fix/`。
+- 不修改 profile 的 `package.json`/`cordis.patch.yml`（由插件管理器完成安装）；不修改会话事件格式。
+- 发布审计要求见 `.gitignore` 与 `docs/VERIFICATION.md`。
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。

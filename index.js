@@ -1,0 +1,359 @@
+/**
+ * dsh-glm-termux-fix — GLM/Zhipu compatibility layer for the web profile.
+ *
+ * Two user-visible effects:
+ *   1. FR-1: detect, and when explicitly allowed manage, the upstream
+ *      `@earendil-works/pi-ai` openai-completions patch that sends text-only
+ *      user content as a plain string. The pi-ai converter itself is the only
+ *      place that can change this: the `llm/stream` request is frozen and the
+ *      `openai-completions` protocol has no compat switch for it. The plugin
+ *      therefore reports the patch state honestly and never pretends to apply
+ *      it when `autoPatchUpstream` is off.
+ *   2. FR-2: a `systemPrompt` section, emitted only for GLM/Zhipu routes, that
+ *      tells the model to call `read` instead of speculating about permissions.
+ *   3. FR-4: a second GLM-only `systemPrompt` section that tells the model to
+ *      run explicitly requested read-only diagnostic commands with `bash`
+ *      instead of handing them back to the user. It never changes the real
+ *      permission or approval policy.
+ *
+ * Configuration is validated by `Config`; tunables live in the user's patch
+ * layer. Diagnostics never include keys or file contents.
+ */
+import { readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import z from '@deepseek-ai/schemastery'
+import {
+  applyPiAiPatch,
+  inspectPiAiPatch,
+  resolvePiAiFile,
+  revertPiAiPatch,
+} from './lib/pi-ai-patch.js'
+import { readState, resolveStateDir, writeState, writeStatus } from './lib/state.js'
+
+export const name = 'dsh-glm-termux-fix'
+
+/** Required services: the prompt registry is the only hard dependency. */
+export const inject = ['systemPrompt']
+
+export const DEFAULT_READ_PERMISSION_HINT = `## Reading files and permissions
+
+To read a file, call the read tool directly with its path. Reading files, including paths outside the workspace, is not restricted by this session's write, edit, or delete safety rules. Do not answer with "permission denied" or ask for extra permission before attempting the read tool. If the read tool itself returns an error, report that error as written instead of speculating about permissions.`
+
+export const DEFAULT_READ_ONLY_COMMAND_HINT = `## Read-only diagnostic commands
+
+When the user explicitly asks you to run a read-only diagnostic command (for example \`git status\` or \`gh run list\`), call the bash tool to execute it and report the result. Do not paste an executable read-only command into your reply for the user to run instead.
+
+Only write, edit, delete, and repair actions need to wait for user approval. Read-only checks do not need extra approval; do not ask for permission before running them. This does not change the session's actual permission or approval rules: any write, edit, delete, or repair action that requires approval must still wait for it.
+
+If a command fails because of an argument or usage error, read the tool output and correct the command yourself (for example with \`--help\`) instead of handing the failing command back to the user.
+
+When calling bash, pass \`workdir\` only if it is an existing directory; otherwise omit it and prefer absolute paths.`
+
+const DEFAULT_GLM_PROVIDERS = ['glm', 'zai', 'zhipuai', 'zhipu']
+const SECTION_NAME = 'dsh-glm-termux-fix:read-permission'
+const SECTION_ORDER = 10500
+const READ_ONLY_SECTION_NAME = 'dsh-glm-termux-fix:read-only-commands'
+const READ_ONLY_SECTION_ORDER = 10510
+
+export const Config = z.object({
+  textContentCompat: z.boolean().default(true)
+    .description('Enable the GLM/Zhipu text-content compatibility layer. The pi-ai patch must be present (legacy manual patch counts) or applied by this plugin.'),
+  readPermissionClarification: z.boolean().default(true)
+    .description('Emit the GLM reading-permission clarification prompt section on GLM/Zhipu routes.'),
+  readPermissionHint: z.string().default(DEFAULT_READ_PERMISSION_HINT)
+    .description('Text of the GLM reading-permission clarification section. Set empty to suppress it.'),
+  readOnlyCommandExecution: z.boolean().default(true)
+    .description('Emit the GLM read-only diagnostic command section on GLM/Zhipu routes. It tells the model to run requested read-only commands with bash instead of handing them to the user.'),
+  readOnlyCommandHint: z.string().default(DEFAULT_READ_ONLY_COMMAND_HINT)
+    .description('Text of the GLM read-only diagnostic command section. Set empty to suppress it.'),
+  diagnostics: z.boolean().default(true)
+    .description('Write activation and patch-state diagnostics to the DSH log. Warnings about a missing or unrecognized patch remain visible.'),
+  autoPatchUpstream: z.boolean().default(false)
+    .description('Allow this plugin to automatically apply or revert the pi-ai patch on activation. Off by default. A pristine backup is written before the first change.'),
+  upstreamPiAiFile: z.string().default('')
+    .description('Optional explicit path to the installed pi-ai dist/api/openai-completions.js. Empty auto-detects from the running DSH installation.'),
+  glmProviderNames: z.array(z.string()).default([...DEFAULT_GLM_PROVIDERS])
+    .description('Provider route names that receive the GLM clarification section. Route names containing "glm" or "zhipu" also match.'),
+})
+
+let packageVersion = '0.0.0'
+try {
+  packageVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
+} catch {
+  // Diagnostics only.
+}
+
+function readDshVersion() {
+  const installDir = process.env.DSH_INSTALL_DIR
+  if (typeof installDir === 'string' && installDir.trim().length > 0) {
+    try {
+      const version = JSON.parse(readFileSync(join(installDir.trim(), 'package.json'), 'utf8')).version
+      if (typeof version === 'string') return version
+    } catch {
+      // Fall through to the running entry point.
+    }
+  }
+  const entry = process.argv[1]
+  if (typeof entry === 'string' && entry.length > 0) {
+    const entryDir = dirname(resolve(entry))
+    for (const candidate of [join(entryDir, 'package.json'), join(entryDir, '..', 'package.json')]) {
+      try {
+        const pkg = JSON.parse(readFileSync(candidate, 'utf8'))
+        if (typeof pkg.name === 'string' && pkg.name.includes('dsh') && typeof pkg.version === 'string') {
+          return pkg.version
+        }
+      } catch {
+        // Try the next candidate.
+      }
+    }
+  }
+  return null
+}
+
+function detectProfile() {
+  if (typeof process.env.DSH_PROFILE === 'string' && process.env.DSH_PROFILE.trim().length > 0) {
+    return process.env.DSH_PROFILE.trim()
+  }
+  // `dsh <profile> ...` reaches the worker as argv[2]; flags are not profile names.
+  const candidate = process.argv[2]
+  return typeof candidate === 'string' && candidate.length > 0 && !candidate.startsWith('-')
+    ? candidate
+    : null
+}
+
+function resolveConfig(raw) {
+  const input = raw !== null && typeof raw === 'object' ? raw : {}
+  return {
+    textContentCompat: input.textContentCompat !== false,
+    readPermissionClarification: input.readPermissionClarification !== false,
+    readPermissionHint: typeof input.readPermissionHint === 'string'
+      ? input.readPermissionHint
+      : DEFAULT_READ_PERMISSION_HINT,
+    readOnlyCommandExecution: input.readOnlyCommandExecution !== false,
+    readOnlyCommandHint: typeof input.readOnlyCommandHint === 'string'
+      ? input.readOnlyCommandHint
+      : DEFAULT_READ_ONLY_COMMAND_HINT,
+    diagnostics: input.diagnostics !== false,
+    autoPatchUpstream: input.autoPatchUpstream === true,
+    upstreamPiAiFile: typeof input.upstreamPiAiFile === 'string' ? input.upstreamPiAiFile : '',
+    glmProviderNames: Array.isArray(input.glmProviderNames)
+      ? input.glmProviderNames.filter((entry) => typeof entry === 'string' && entry.length > 0)
+      : [...DEFAULT_GLM_PROVIDERS],
+  }
+}
+
+function isGlmRoute(provider, names) {
+  if (typeof provider !== 'string' || provider.length === 0) return false
+  const lowered = provider.toLowerCase()
+  return names.some((entry) => entry.toLowerCase() === lowered)
+    || lowered.includes('glm')
+    || lowered.includes('zhipu')
+}
+
+function errorText(error) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function apply(ctx, rawConfig) {
+  const config = resolveConfig(rawConfig)
+  const stateDir = resolveStateDir()
+  const scriptPath = fileURLToPath(new URL('./scripts/patch-pi-ai.mjs', import.meta.url))
+  const logInfo = (message) => {
+    if (config.diagnostics) ctx.logger.info(message)
+  }
+  const logWarn = (message) => {
+    ctx.logger.warn(message)
+  }
+  const status = {
+    plugin: {
+      name,
+      version: packageVersion,
+      activatedAt: new Date().toISOString(),
+    },
+    dsh: {
+      version: readDshVersion(),
+      profile: detectProfile(),
+    },
+    config: {
+      textContentCompat: config.textContentCompat,
+      readPermissionClarification: config.readPermissionClarification,
+      customReadPermissionHint: config.readPermissionHint !== DEFAULT_READ_PERMISSION_HINT,
+      readOnlyCommandExecution: config.readOnlyCommandExecution,
+      customReadOnlyCommandHint: config.readOnlyCommandHint !== DEFAULT_READ_ONLY_COMMAND_HINT,
+      diagnostics: config.diagnostics,
+      autoPatchUpstream: config.autoPatchUpstream,
+      glmProviderNames: config.glmProviderNames,
+    },
+    patch: null,
+    promptSection: {
+      name: SECTION_NAME,
+      order: SECTION_ORDER,
+      registered: true,
+    },
+    readOnlyCommandSection: {
+      name: READ_ONLY_SECTION_NAME,
+      order: READ_ONLY_SECTION_ORDER,
+      registered: true,
+    },
+  }
+
+  // FR-2: register the GLM-only reading-permission clarification. The text
+  // provider is evaluated for each assembly with the captured step selection,
+  // and returns '' for every other route so those prompts stay unchanged.
+  ctx.effect(() => ctx.systemPrompt.section({
+    name: SECTION_NAME,
+    order: SECTION_ORDER,
+    interpolate: false,
+    text: (assembly) => {
+      if (!config.readPermissionClarification) return ''
+      const selection = assembly?.modelSelection
+        ?? assembly?.agent?.model?.current?.()
+      if (!isGlmRoute(selection?.provider, config.glmProviderNames)) return ''
+      return config.readPermissionHint
+    },
+  }), 'dsh-glm-termux-fix: read-permission clarification')
+
+  // FR-4: register the GLM-only read-only diagnostic command clarification.
+  // This is prompt guidance only: no tool policy, guard, or approval mode is
+  // changed, and write/edit/delete/repair actions keep their real approval.
+  ctx.effect(() => ctx.systemPrompt.section({
+    name: READ_ONLY_SECTION_NAME,
+    order: READ_ONLY_SECTION_ORDER,
+    interpolate: false,
+    text: (assembly) => {
+      if (!config.readOnlyCommandExecution) return ''
+      const selection = assembly?.modelSelection
+        ?? assembly?.agent?.model?.current?.()
+      if (!isGlmRoute(selection?.provider, config.glmProviderNames)) return ''
+      return config.readOnlyCommandHint
+    },
+  }), 'dsh-glm-termux-fix: read-only command clarification')
+
+  // FR-1: inspect the installed pi-ai converter and reconcile only when the
+  // user explicitly allowed automatic upstream modification.
+  const previousState = readState(stateDir) ?? {}
+  let patchState = 'not-found'
+  let patchOrigin = null
+  let resolvedFile = null
+  let resolvedVersion = null
+  try {
+    const resolved = resolvePiAiFile({ file: config.upstreamPiAiFile, stateDir })
+    resolvedFile = resolved.file
+    resolvedVersion = resolved.version
+    if (resolved.file === null) {
+      logWarn(
+        'dsh-glm-termux-fix: could not locate @earendil-works/pi-ai '
+        + `(tried ${resolved.tried.map((entry) => `${entry.source}:${entry.path}`).join(', ') || 'nothing'}). `
+        + 'Set upstreamPiAiFile in cordis.patch.yml to the installed dist/api/openai-completions.js.',
+      )
+      patchState = 'not-found'
+    } else {
+      let info = inspectPiAiPatch(resolved.file)
+      if (config.textContentCompat) {
+        if (info.state === 'applied') {
+          logInfo(
+            `dsh-glm-termux-fix: GLM text-content compat active `
+            + `(pi-ai ${resolved.version ?? 'unknown'}, patch origin=${info.origin}, file=${resolved.file})`,
+          )
+        } else if (info.state === 'missing') {
+          if (config.autoPatchUpstream) {
+            const result = applyPiAiPatch(resolved.file, { stateDir, version: resolved.version })
+            info = inspectPiAiPatch(resolved.file)
+            if (result.changed) {
+              logInfo(
+                `dsh-glm-termux-fix: applied pi-ai text-content patch `
+                + `(pi-ai ${resolved.version ?? 'unknown'}, backup=${result.backupPath ?? 'none'}); restart DSH if this process already loaded pi-ai`,
+              )
+            } else {
+              logWarn(
+                `dsh-glm-termux-fix: could not apply the pi-ai patch (${result.error ?? result.state}); `
+                + 'the file was left unchanged. Run the patch CLI for details.',
+              )
+            }
+          } else {
+            logWarn(
+              'dsh-glm-termux-fix: GLM text-content compat is requested but the pi-ai patch is absent. '
+              + `Run "node ${scriptPath} apply" (or set autoPatchUpstream: true), then restart DSH.`,
+            )
+          }
+        } else {
+          logWarn(
+            `dsh-glm-termux-fix: pi-ai ${resolved.version ?? 'unknown'} at ${resolved.file} `
+            + 'has an unrecognized layout; the file was not modified. Update the plugin or apply the patch manually.',
+          )
+        }
+      } else if (info.state === 'applied') {
+        if (config.autoPatchUpstream) {
+          const result = revertPiAiPatch(resolved.file, {
+            stateDir,
+            backupPath: previousState.backupPath,
+          })
+          info = inspectPiAiPatch(resolved.file)
+          if (result.changed) {
+            logInfo(
+              'dsh-glm-termux-fix: textContentCompat is off; restored the original pi-ai user branch '
+              + '(restart DSH if this process already loaded pi-ai)',
+            )
+          } else {
+            logWarn(
+              `dsh-glm-termux-fix: could not revert the pi-ai patch (${result.error ?? result.state}); `
+              + 'the file was left unchanged.',
+            )
+          }
+        } else {
+          logWarn(
+            `dsh-glm-termux-fix: textContentCompat is off but the pi-ai patch is still present at ${resolved.file}. `
+            + `Run "node ${scriptPath} revert" or set autoPatchUpstream: true, then restart DSH.`,
+          )
+        }
+      } else {
+        logInfo('dsh-glm-termux-fix: textContentCompat is off and no pi-ai patch is present')
+      }
+      patchState = info.state
+      patchOrigin = info.origin
+    }
+  } catch (error) {
+    patchState = 'error'
+    logWarn(`dsh-glm-termux-fix: pi-ai patch management failed: ${errorText(error)}`)
+  }
+
+  status.patch = {
+    state: patchState,
+    origin: patchOrigin,
+    file: resolvedFile,
+    piAiVersion: resolvedVersion,
+    autoPatchUpstream: config.autoPatchUpstream,
+  }
+
+  // Record plugin-owned state for diagnostics and rollback. This is not part
+  // of the session log and contains no keys or file contents.
+  try {
+    writeState(stateDir, {
+      ...previousState,
+      pluginVersion: packageVersion,
+      updatedAt: new Date().toISOString(),
+      lastFile: resolvedFile ?? previousState.lastFile ?? null,
+      piAiVersion: resolvedVersion ?? previousState.piAiVersion ?? null,
+      patchState,
+      patchOrigin,
+      appliedByPlugin: patchState === 'applied' && patchOrigin === 'plugin',
+    })
+    writeStatus(stateDir, status)
+    if (config.diagnostics) {
+      logInfo(`dsh-glm-termux-fix: status written to ${join(stateDir, 'status.json')}`)
+    }
+  } catch (error) {
+    logWarn(`dsh-glm-termux-fix: could not write plugin state/status: ${errorText(error)}`)
+  }
+
+  if (config.diagnostics) {
+    logInfo(
+      `dsh-glm-termux-fix ${packageVersion} activated (compat=${config.textContentCompat ? 'on' : 'off'}, `
+      + `readClarification=${config.readPermissionClarification ? 'on' : 'off'}, `
+      + `readOnlyCommands=${config.readOnlyCommandExecution ? 'on' : 'off'}, `
+      + `autoPatchUpstream=${config.autoPatchUpstream ? 'on' : 'off'}, `
+      + `glmProviders=${config.glmProviderNames.join(',') || 'none'})`,
+    )
+  }
+}

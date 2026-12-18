@@ -1,0 +1,13 @@
+# dsh-glm-termux-fix: GLM/Zhipu compatibility layer for the web profile.
+# The tunables live here so the user patch layer can override them and survive
+# plugin upgrades. readPermissionHint is omitted on purpose to keep the schema
+# default; uncomment and edit it in your own patch layer to customize the text.
+- insert:
+    - id: dsh-glm-termux-fix
+      name: 'dsh-glm-termux-fix'
+      config:
+        textContentCompat: true
+        readPermissionClarification: true
+        readOnlyCommandExecution: true
+        diagnostics: true
+        autoPatchUpstream: false
