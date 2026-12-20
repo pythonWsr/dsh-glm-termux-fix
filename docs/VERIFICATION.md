@@ -112,6 +112,62 @@ No API keys, credentials, or file contents are reproduced here.
   platform-provided; the plugin only describes them in its prompt and did not
   replace or simulate their approval channels.
 
+## 1.3.0 (2026-12-20)
+
+- Reloaded the plugin through `plugin_manager` after the version bump;
+  `application: "applied"` and the status file reported version `1.3.0` with
+  all three GLM-only prompt sections and
+  `command: { "name": "glm-fix", "registered": true }`. The status flag is
+  written by the plugin only after the real `commands` service invokes its
+  registration callback.
+- Command/handler tests (isolated harness, not a model call):
+  - `/glm-fix` and `/glm-fix status` reported the route, effective feature
+    values with config/session source, and the global pi-ai patch state.
+  - `/glm-fix off` made all three prompt section texts empty for that
+    Session on the next assembly; a second Session kept its section texts.
+    `/glm-fix on` and per-feature `on|off` restored the values.
+  - Feature aliases (`readPermissionClarification`,
+    `readOnlyCommandExecution`, `permissionModeGuidance`, `all`, etc.),
+    case-insensitivity, and extra whitespace were accepted.
+  - `/glm-fix text-content on|off` returned an error-style explanation of the
+    process-wide upstream patch, changed no prompt override, and did not
+    modify any file.
+  - `/glm-fix reset` restored config defaults; unknown arguments returned an
+    error without changing state; non-GLM routes were reported as not
+    receiving the prompt sections and section text remained empty.
+  - The handler never invoked an agent message method; DSH records only its
+    own log-type `command/run` / `command/done` events when a real UI invokes
+    the command.
+- Live UI invocation of `/glm-fix` was not exercised by this development
+  session because the agent tool set has no slash-command UI dispatch. The
+  command is registered in the running process (status flag above); manual
+  GUI steps are listed in README's verification checklist.
+- Public installation verification in isolated temporary `DSH_HOME` profiles:
+  - `dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix`
+    installed the then-current public release (`1.2.0`), added the bundle to
+    the profile selection, and `--dump-config` showed the plugin row.
+  - The public tag tarball URL for `v1.2.0` installed the same way.
+  - A `pnpm pack` tarball of the local `v1.3.0` checkout installed into a
+    fresh temporary profile (`dsh plugin --profile web add <tgz>`), included
+    the new `lib/glm-fix-command.js`, `lib/session-overrides.js`, and
+    `dsh-promotion.json`, and its composition showed the plugin row.
+  - In an isolated profile first installed from the public Git spec (`1.2.0`),
+    adding the packed `1.3.0` tarball replaced the dependency with `1.3.0`
+    while keeping the bundle selected (update path exercised).
+  - In this environment a global Git URL rewrite redirected GitHub HTTPS to
+    SSH; the isolated public-Git test used a temporary empty Git config so
+    pnpm could resolve the public repository over HTTPS. README notes this
+    transport caveat for users with a similar configuration.
+  - npm installation is not applicable yet because the package is private and
+    unpublished; README documents this rather than claiming an npm path.
+  - Verification of 1.3.0 from the public source depends on pushing its commit
+    and tag; this development session's push to the protected `main` branch
+    was blocked by the local worktree guard, so that final public-source
+    verification and GitHub Release creation require the user's push.
+- Repository metadata updated: public description now includes the
+  permission/approval guidance and `/glm-fix`; topics include `dsh-plugin`,
+  `dsh`, `deepseek-harness`, `glm`, `zhipu`, and `termux`.
+
 ## Patch and rollback checks
 
 ```text

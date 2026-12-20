@@ -20,6 +20,10 @@
  *      policy. It explains the real permission state and the DSH approval
  *      channels (bash escalation, request_writable_path, safety_ask,
  *      ask_user_question) without changing any of them.
+ *   5. FR-8: an optional `/glm-fix` command (when the commands service is
+ *      composed) that reports feature state and stores per-session prompt
+ *      overrides in process memory. It never appends model messages and never
+ *      edits profile files, upstream files, or permission policies.
  *
  * Configuration is validated by `Config`; tunables live in the user's patch
  * layer. Diagnostics never include keys or file contents.
@@ -35,6 +39,8 @@ import {
   revertPiAiPatch,
 } from './lib/pi-ai-patch.js'
 import { buildPermissionGuidance, readSessionPermissionState } from './lib/permission-guidance.js'
+import { effectivePromptFeature } from './lib/session-overrides.js'
+import { createGlmFixCommandHandler } from './lib/glm-fix-command.js'
 import { readState, resolveStateDir, writeState, writeStatus } from './lib/state.js'
 
 export const name = 'dsh-glm-termux-fix'
@@ -217,6 +223,10 @@ export function apply(ctx, rawConfig) {
       order: PERMISSION_SECTION_ORDER,
       registered: true,
     },
+    command: {
+      name: 'glm-fix',
+      registered: false,
+    },
   }
 
   // FR-2: register the GLM-only reading-permission clarification. The text
@@ -227,7 +237,8 @@ export function apply(ctx, rawConfig) {
     order: SECTION_ORDER,
     interpolate: false,
     text: (assembly) => {
-      if (!config.readPermissionClarification) return ''
+      const session = assembly?.agent?.session ?? assembly?.session
+      if (!effectivePromptFeature(session, 'read-permission', config.readPermissionClarification)) return ''
       const selection = assembly?.modelSelection
         ?? assembly?.agent?.model?.current?.()
       if (!isGlmRoute(selection?.provider, config.glmProviderNames)) return ''
@@ -243,7 +254,8 @@ export function apply(ctx, rawConfig) {
     order: READ_ONLY_SECTION_ORDER,
     interpolate: false,
     text: (assembly) => {
-      if (!config.readOnlyCommandExecution) return ''
+      const session = assembly?.agent?.session ?? assembly?.session
+      if (!effectivePromptFeature(session, 'readonly-command', config.readOnlyCommandExecution)) return ''
       const selection = assembly?.modelSelection
         ?? assembly?.agent?.model?.current?.()
       if (!isGlmRoute(selection?.provider, config.glmProviderNames)) return ''
@@ -259,11 +271,11 @@ export function apply(ctx, rawConfig) {
     order: PERMISSION_SECTION_ORDER,
     interpolate: false,
     text: (assembly) => {
-      if (!config.permissionModeGuidance) return ''
+      const session = assembly?.agent?.session ?? assembly?.session
+      if (!effectivePromptFeature(session, 'permission-mode', config.permissionModeGuidance)) return ''
       const selection = assembly?.modelSelection
         ?? assembly?.agent?.model?.current?.()
       if (!isGlmRoute(selection?.provider, config.glmProviderNames)) return ''
-      const session = assembly?.agent?.session ?? assembly?.session
       const state = readSessionPermissionState(ctx, session)
       const guidance = buildPermissionGuidance(state.mode, state.approval)
       const extra = config.permissionModeHint.trim()
@@ -366,6 +378,41 @@ export function apply(ctx, rawConfig) {
     piAiVersion: resolvedVersion,
     autoPatchUpstream: config.autoPatchUpstream,
   }
+
+  // FR-8: read-only callback used by /glm-fix status. It reports the file's
+  // current patch state without changing the upstream file or profile.
+  const getPatchStatus = () => {
+    try {
+      const resolved = resolvePiAiFile({ file: config.upstreamPiAiFile, stateDir })
+      if (resolved.file === null) return { state: 'not-found', origin: null, version: null }
+      const info = inspectPiAiPatch(resolved.file)
+      return { state: info.state, origin: info.origin, version: resolved.version ?? null }
+    } catch {
+      return { state: 'error', origin: null, version: null }
+    }
+  }
+
+  // Register /glm-fix only when this composition has the optional commands
+  // service; profiles without it keep all prompt and patch features.
+  ctx.inject(['commands'], (commandCtx) => {
+    commandCtx.effect(() => commandCtx.commands.register({
+      name: 'glm-fix',
+      description: 'Show or change GLM fix prompt features for this session',
+      input: { hint: '[status|on|off|reset|help|<feature> on|off]' },
+      handler: createGlmFixCommandHandler({
+        config,
+        isGlmRoute,
+        getPatchStatus,
+      }),
+    }), 'dsh-glm-termux-fix: /glm-fix command')
+    status.command = { name: 'glm-fix', registered: true }
+    logInfo('dsh-glm-termux-fix: /glm-fix command registered')
+    try {
+      writeStatus(stateDir, status)
+    } catch (error) {
+      logWarn(`dsh-glm-termux-fix: could not update command status: ${errorText(error)}`)
+    }
+  })
 
   // Record plugin-owned state for diagnostics and rollback. This is not part
   // of the session log and contains no keys or file contents.

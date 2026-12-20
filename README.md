@@ -1,6 +1,6 @@
 # dsh-glm-termux-fix
 
-Termux / DSH `0.3.0-rc.1` 下的 GLM/智谱路由修复插件。当前版本 **1.2.0**。
+Termux / DSH `0.3.0-rc.1` 下的 GLM/智谱路由修复插件。当前版本 **1.3.0**。
 
 仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>  
 变更记录：[CHANGELOG.md](CHANGELOG.md)
@@ -11,6 +11,7 @@ Termux / DSH `0.3.0-rc.1` 下的 GLM/智谱路由修复插件。当前版本 **1
 2. **FR-2 读取权限澄清**：仅对 GLM/智谱路由补充 system prompt 说明，避免模型误把“写入/删除安全规则”当成“禁止读取”，直接尝试 `read`。
 3. **FR-4 只读诊断命令主动执行**：仅对 GLM/智谱路由补充 system prompt 说明，要求模型把用户明确要求的只读诊断命令（如 `git status`、`gh run list`）直接用 `bash` 执行并回报，而不是把命令贴给用户；写入/编辑/删除/修复仍遵守真实审批规则。
 4. **FR-6/FR-7 权限模式与审批适配**：每次组装提示时读取当前会话真实的 sandbox mode 和 approval policy（`read-only`、`workspace-write`、`danger-full-access`；`ask`、`never`），仅对 GLM/智谱路由生成相应说明，教会模型通过 DSH 现有审批渠道请求同意并等待结果，而不是把所有命令退给用户、自我批准或绕过护栏。
+5. **FR-8 会话内 `/glm-fix` 命令**：当 profile 组合了 `@deepseek-ai/dsh-commands` 时，注册 `/glm-fix`，用于查看状态、打开/关闭本会话的提示类修复、按项开关、重置覆盖和查看帮助。命令不产生模型消息；覆盖保存在进程内，按会话隔离，重启/重载后恢复配置默认。
 
 插件不修改 provider 凭据、模型列表、真实权限/审批策略或会话事件格式；不打印 API key，不记录文件正文。
 
@@ -29,7 +30,31 @@ DSH 或 pi-ai 升级后，先运行 `node scripts/patch-pi-ai.mjs status`：补�
 
 ## 安装
 
-克隆仓库后，把检出目录作为本地 bundle 安装到 `web` profile：
+### 从公开仓库安装（推荐）
+
+DSH `0.3.0-rc.1` 的插件管理器接受 Git 规格与 tarball URL（`dsh-plugin-manager` 的 `github:`/Git spec 与 tarball 分支）。在 Web 的 **Plugins（插件）→ 添加插件（Add plugin）** 中输入：
+
+```text
+github:pythonWsr/dsh-glm-termux-fix
+```
+
+或在终端用 DSH 自带的 pnpm 转发命令安装（同时把 bundle 加入 `web` profile 的选择列表；若 `web` profile 尚不存在，命令会按模板初始化它）：
+
+```bash
+dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix
+```
+
+也可以使用带版本的公开 tarball：
+
+```text
+https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.3.0.tar.gz
+```
+
+**npm 来源**：该包目前没有发布到 npm（`package.json` 为 `private: true`），因此不能使用 `npm:` 包名安装；请使用上面的 Git 规格或 tarball。安装后检查 Plugins 行是否启用；若 DSH 提示需要重启，请从外部重启 `dsh web`（本插件不会杀死当前进程）。
+
+提示：DSH 的 Git 规格安装由 pnpm 通过 HTTPS 解析 GitHub。如果本机全局 Git 配置把 `https://github.com/` 重写为 `git@github.com:` 而当前 SSH 认证不可用，pnpm 会在 `git ls-remote` 阶段报 `Permission denied (publickey)`；此时可使用 HTTPS tarball 方式，或在本地调整 Git URL 重写/确保 SSH 可用后重试（不要把凭据写入仓库）。
+
+### 从本地目录安装（开发）
 
 ```bash
 git clone https://github.com/pythonWsr/dsh-glm-termux-fix.git
@@ -40,9 +65,17 @@ Plugins（插件）页面 → 添加插件（Add plugin）→ 选择本地目录
 <checkout-dir>
 ```
 
-或由具备权限的会话调用 `plugin_manager` 的 `install_bundle`，`target` 传入该目录的绝对路径。安装后检查 Plugins 行是否启用；若 DSH 提示需要重启，请从外部重启 `dsh web`（本插件不会杀死当前进程）。
+或由具备权限的会话调用 `plugin_manager` 的 `install_bundle`，`target` 传入该目录的绝对路径。本插件不含构建步骤，本地 `link:` 安装会在重载后直接使用新代码。
 
-**更新**：保持检出目录不变，执行 `git pull --ff-only` 后，在 Plugins 页面重新加载/切换该插件，或由 `plugin_manager` 对插件行执行 `set_plugin`（`enabled: true`）。本插件不含构建步骤，所以本地 `link:` 安装会在重载后直接使用新代码。版本说明见 [CHANGELOG.md](CHANGELOG.md)。
+### 更新
+
+- **Git 安装**：用目标 tag 或完整 commit 重新安装，然后重启/重载 DSH：
+  ```bash
+  dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix#v1.3.0
+  ```
+- **本地 `link:` 安装**：在检出目录执行 `git pull --ff-only`，再在 Plugins 页面重新加载/切换该插件，或由 `plugin_manager` 对插件行执行 `set_plugin`（`enabled: true`）。
+- **tarball 安装**：用新版本的 tarball URL 重新执行安装流程。
+- 插件管理器也支持对保存为完整 40 位 commit 的 Git 依赖执行更新；带分支/标签/范围的 Git spec 需要重新指定目标版本。版本说明见 [CHANGELOG.md](CHANGELOG.md)。
 
 **重要前提**：FR-1 的兼容修改落在上游 `@earendil-works/pi-ai` 文件上（原因见下）。`autoPatchUpstream` 默认关闭，插件默认只**检测和报告**，不会自动改写上游文件。如果环境中已有手工补丁，插件会识别并在日志/状态中标记为 `applied`（`origin=legacy`）；全新环境或升级覆盖后，先执行：
 
@@ -179,10 +212,54 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 
 注意：`approval/policy: never` 是 DSH 的确定性策略，插件不会为了测试而修改它；请用界面或受支持的会话配置切换测试会话。
 
+## FR-8：会话内 `/glm-fix` 命令
+
+当 profile 组合了 `@deepseek-ai/dsh-commands` 时，插件注册用户命令 `/glm-fix`。若某个 profile 没有该服务，命令注册会被安全跳过，其它修复仍正常工作。命令不调用模型，也不追加用户/助手消息；DSH 只按自身机制记录日志型的 `command/run` 与 `command/done`。
+
+用法（大小写不敏感；额外空白被忽略；未知参数报错且不改状态）：
+
+```text
+/glm-fix [status|on|off|reset|help|<feature> on|off]
+```
+
+- `/glm-fix` 或 `/glm-fix status`：显示当前路由、各提示项在本会话的生效状态（on/off）、来源（配置默认/会话覆盖）和全局 `text-content` 补丁状态。
+- `/glm-fix on` / `/glm-fix off`：打开/关闭本会话的全部提示类修复（`read-permission`、`readonly-command`、`permission-mode`）。
+- `/glm-fix <feature> on|off`：按项开关；`all` 等价于全部提示类修复。可用 feature 名：
+
+| 提示项 | 可用名 | 对应配置键 |
+|---|---|---|
+| 读取权限澄清 | `read-permission` / `readPermissionClarification` | `readPermissionClarification` |
+| 只读诊断命令说明 | `readonly-command` / `readOnlyCommandExecution` / `read-only-command` | `readOnlyCommandExecution` |
+| 权限模式与审批说明 | `permission-mode` / `permissionModeGuidance` | `permissionModeGuidance` |
+| 全局文本内容补丁 | `text-content` / `textContentCompat`（只报告状态，不支持会话切换） | `textContentCompat` |
+| 全部提示类修复 | `all` | 前三个提示项的组合 |
+
+- `/glm-fix reset`：清除本会话的全部覆盖，恢复配置默认。
+- `/glm-fix help`：显示用法与作用域说明。
+
+作用域与真实性：
+
+- 会话覆盖以当前活动 Session 对象为键保存在进程内（内存 WeakMap），**不写入会话日志、profile 文件或插件状态文件**；重启 DSH 或重载插件后回到配置默认。不同会话互不影响。
+- 会话覆盖只影响插件自己的三个 GLM-only 提示段；不改变真实权限/沙盒/审批策略、写保护/`dsh-safety` 决策，也不改变其它会话。
+- 在非 GLM/智谱路由的会话中，命令仍可查看/保存覆盖（以及 `reset`/`help`），但 `status` 和确认信息会明确说明提示段对本会话不生效，不误导用户以为改变了当前模型行为。
+- **FR-1 的 `text-content`**：它是进程级上游 `pi-ai` 文件补丁，状态会如实显示（`applied`/`missing`/`unsupported`/`not-found` 及 origin/pi-ai 版本），但不能通过 `/glm-fix` 按会话即时开关。`/glm-fix text-content on|off` 返回明确说明，不修改任何状态或上游文件。需要全局开关时，修改插件配置 `textContentCompat` 并重载/重启，或使用 `scripts/patch-pi-ai.mjs apply|revert`（会先备份/再还原上游文件）。插件不会伪装关闭或擅自改 profile/上游文件。
+- 命令的 `status`/`help` 与所有提示项只对插件注入的 GLM/智谱提示生效；读取内容/工具调用的其它行为不受影响。
+
+## FR-9：分发、发现与发布
+
+仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>
+
+- `package.json` 保持合法 bundle 清单：`dsh.bundle.patch` 指向 `cordis.patch.yml`，声明 `engines.dsh: ^0.3.0-rc.1`、`name`/`version`/`files`/`repository`/`homepage`/`bugs`/`license`；`cordis.patch.yml` 的插件行唯一且可加载。
+- 仓库已添加 `dsh-plugin`、`dsh`、`deepseek-harness`、`glm`、`zhipu`、`termux` 等 GitHub topics，供社区索引（如 dshfind 等按 topic 广播的索引）发现；仓库描述说明 GLM/Termux 兼容、权限/审批适配与 `/glm-fix` 命令。
+- 安装/更新路径：Git 规格（GUI Add plugin 或 `dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix`）、公开 tarball URL（`https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.3.0.tar.gz`），以及本地目录/`plugin_manager`；npm 尚未发布（见“安装”）。
+- 每个版本在 `CHANGELOG.md` 记录并打 tag；GitHub Releases 用于发布对应版本的安装说明与变更摘要（若某版本暂未出现在 Releases，以 tag 与 CHANGELOG 为准）。
+- `dsh-promotion.json` 是按 R4 提供的可选推广元数据草案（一句话定位、目标场景、差异点、可接受的推荐形式），其中 `indexStatus` 为 `not-asserted`，**不表示** DSH 或任何社区索引已经接受、收录或验证本插件。DSH 0.3.0-rc.1 不会自动读取该文件；索引站是否消费由各索引自行决定。
+- R1~R4（内置索引发现层、安装源回退、收录诊断工具、官方推广信号）属于 DSH 平台侧需求，不在本插件实现范围内；本插件只做仓库侧可发现性/安装性准备。
+
 ## 诊断与状态
 
 - 日志（`diagnostics: true` 时）：激活摘要、pi-ai 补丁状态/来源/文件路径、补丁缺失时的可执行修复提示。不含密钥、凭据或文件正文。
-- 状态文件：`$DSH_HOME/dsh-glm-termux-fix/status.json`（最近一次激活的配置摘要、补丁状态、注册的提示段）。
+- 状态文件：`$DSH_HOME/dsh-glm-termux-fix/status.json`（最近一次激活的配置摘要、补丁状态、三个提示段与 `/glm-fix` 命令是否已注册）。
 - 插件状态：`$DSH_HOME/dsh-glm-termux-fix/state.json`（最后解析路径、补丁来源、备份路径；用于回滚和升级后诊断）。
 - 备份目录：`$DSH_HOME/dsh-glm-termux-fix/backups/`。
 
@@ -214,6 +291,15 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 10. 非 GLM 会话（如 `deepseek-flash`）工具调用无回归，且其系统提示不含本插件 section。
 11. 将 `readPermissionClarification`、`readOnlyCommandExecution` 或 `permissionModeGuidance` 设为 `false`（或把对应 hint 设为 `""`）后重载/重启，对应提示段不再输出；将 `textContentCompat` 设为 `false` 且 `autoPatchUpstream: true` 后重启，`status` 应回到 `missing` / 原始行为。
 12. 公开验证记录（已脱敏）见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+13. 在 GLM `glm-4-flash` 会话的 GUI 命令框依次验证（命令不产生模型消息）：
+    - `/glm-fix status` 显示当前路由、三个提示项的生效值与来源、`text-content` 的全局补丁状态；
+    - `/glm-fix off` 后下一次模型请求不再带三个插件提示段（其它会话不受影响）；`/glm-fix on` 恢复；
+    - `/glm-fix readonly-command off` 等按项开关、`/glm-fix all on|off`、`/glm-fix reset`；
+    - `/glm-fix text-content off` 返回全局补丁说明且不改状态/文件；
+    - 未知参数（如 `/glm-fix bogus on`）返回错误且状态不变；
+    - 在非 GLM/智谱路由会话中运行命令，提示段不会生效且输出明确说明。
+14. 隔离/新 profile 中从公开来源安装（`github:pythonWsr/dsh-glm-termux-fix` 或 tag tarball），确认 bundle 被选中、插件行可运行、`/glm-fix` 已注册；再按 tag 更新并确认版本变化。
+15. 仓库为 public、默认分支 `main`，版本 commit/tag 已推送，GitHub Release 存在，GitHub topics 包含 `dsh-plugin` 等；本地 `git status` 干净，公开文件不含凭据、`.dsh` 状态、真实会话 ID 或本机绝对路径。
 
 ## 已知限制
 
@@ -223,6 +309,10 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 - FR-4/FR-6/FR-7 只修改提示文本，不拦截或强制工具调用；模型仍可能偶尔不调用工具、写错 CLI 参数或误解审批结果。真实权限、审批、写保护与 `dsh-safety` 行为仍由 DSH 及其它插件决定。
 - 受限模式下的 `bash` 无法在本机运行是 Termux/Android 没有可用沙盒后端的真实行为；插件不会伪造沙盒或自动切换权限预设/审批策略。
 - 若审批提示被禁用（`approval/policy: never`），受限模式下 `bash` 升级审批与 `request_writable_path` 会被 DSH 拒绝；插件提示模型停止并说明，而不是绕过。`safety_ask` 使用 `dsh-safety` 独立通道，其可用性以该插件实际注册的工具为准。
+- `/glm-fix` 依赖 profile 中的 `@deepseek-ai/dsh-commands` 服务；缺少该服务时会安全跳过命令注册，提示/补丁功能仍工作。`/glm-fix` 的输出与覆盖只作用于当前会话的插件提示，不改变模型能力、权限或其它插件。
+- `/glm-fix` 的会话覆盖保存在进程内，重启 DSH 或重载插件后恢复配置默认；不持久化到会话日志。`text-content` 是全局上游补丁，不能通过命令按会话切换。
+- 本机现有 `web` profile 中无法通过本插件会话自动切换权限预设，`/glm-fix` 也不能切换权限预设；需要在 GUI 中手动切换后验证相应模式行为。
+- 当前未发布 npm 包，不能通过 npm 包名安装；DSH 0.3.0-rc.1 不会读取 `dsh-promotion.json`，社区索引是否采用该草案由各索引决定。R1~R4 属于 DSH 平台侧需求，不在本插件实现范围。
 - 未提供独立 UI 面板；状态通过日志、`status.json` 和命令行输出查看。
 - 本插件不负责提升模型通用推理能力或修复所有幻觉。
 - 公开验证记录中的本机路径、真实会话 ID 与内部运行状态已脱敏或不入库。

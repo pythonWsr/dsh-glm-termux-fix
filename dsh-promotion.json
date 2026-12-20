@@ -1,0 +1,21 @@
+{
+  "schema": "dsh-promotion-draft-1",
+  "name": "dsh-glm-termux-fix",
+  "positioning": "Keep DSH's GLM/Zhipu routes reliable on Termux/Android: text-content compatibility, mode-aware reading and diagnostic-command guidance, and honest DSH approval-channel instructions.",
+  "targetScenarios": [
+    "The GLM/Zhipu OpenAI-compatible endpoint ignores array-form user text content.",
+    "GLM misreads permission or sandbox messages and asks the user to run read-only checks instead of using tools.",
+    "The user wants to toggle only this session's prompt features with /glm-fix without editing profile files."
+  ],
+  "differentiators": [
+    "Focused on the concrete DSH 0.3.0-rc.1 and pi-ai 1.10.0 compatibility gaps rather than a generic prompt pack.",
+    "The upstream pi-ai patch is detectable, backed up, reversible, and never stacked on the existing manual patch.",
+    "Prompt guidance is generated from the session's real sandbox mode and approval policy; /glm-fix overrides are session-isolated and process-memory only."
+  ],
+  "recommendedPromotionForms": [
+    "community-index-keyword-recommendation",
+    "dsh-plugin-topic-discovery"
+  ],
+  "indexStatus": "not-asserted",
+  "notes": "Voluntary draft for community indexers. DSH 0.3.0-rc.1 and this repository do not assert that any index has accepted, indexed, or verified this plugin."
+}

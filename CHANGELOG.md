@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.3.0 - 2026-12-20
+
+### Added
+
+- FR-8: an optional `/glm-fix` command registered through
+  `@deepseek-ai/dsh-commands` when that service is composed. It supports
+  `status` (and no arguments), `on`, `off`, per-feature `on|off`, `all`,
+  `reset`, and `help`, with case-insensitive and extra-whitespace tolerant
+  parsing. Session prompt overrides live in process memory per Session and
+  reset on restart or plugin reload.
+- Feature names: `read-permission` / `readPermissionClarification`,
+  `readonly-command` / `readOnlyCommandExecution`,
+  `permission-mode` / `permissionModeGuidance`, and
+  `text-content` / `textContentCompat` (status only). Unknown arguments
+  return an error and change nothing.
+- `status` reports the current route, the effective on/off state and source
+  (config default or session override) for each prompt feature, and the
+  global pi-ai `text-content` patch state. Non-GLM/Zhipu routes are clearly
+  marked as not receiving the prompt sections.
+- FR-9: repository topics (`dsh-plugin` and related), public install/update
+  documentation for the DSH 0.3.0-rc.1 plugin manager's Git and tarball
+  paths, a GitHub Release, and an optional R4 draft
+  (`dsh-promotion.json`, not asserting any index acceptance).
+
+### Changed
+
+- The FR-2/FR-4/FR-6 section providers now consult the session override before
+  the config default; `/glm-fix off` therefore removes all three GLM-only
+  sections for that session on the next assembly without touching other
+  sessions or the config.
+- `/glm-fix text-content on|off` intentionally does not modify the upstream
+  pi-ai file; it returns the process-wide patch state and explains the config
+  + reload/restart or `scripts/patch-pi-ai.mjs` paths.
+- Version bumped to `1.3.0`; README, configuration notes, and sanitized
+  verification notes updated for the command and public installation.
+
+### Security
+
+- The command creates no model-visible message and only mutates in-memory
+  prompt overrides for the invoking Session. It never edits profile files,
+  upstream files, permission presets, approval policies, or guard decisions.
+- Public repository audit excludes credentials, local state/logs, real
+  session IDs, and local absolute paths.
+
 ## 1.2.0 - 2026-12-20
 
 ### Added
