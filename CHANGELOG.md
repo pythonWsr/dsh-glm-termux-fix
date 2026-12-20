@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.2.0 - 2026-12-20
+
+### Added
+
+- FR-6: a GLM/Zhipu-only system prompt section
+  `dsh-glm-termux-fix:permission-mode` whose core text is generated from the
+  session's effective sandbox mode and approval policy. It adapts guidance for
+  `read-only`, `workspace-write`, and `danger-full-access`, with `ask` and
+  `never`, instead of assuming full permissions.
+- FR-7: approval-channel guidance for the DSH platform tools: `bash`
+  `sandbox_permissions` + `justification` one-shot escalation,
+  `request_writable_path`, `safety_ask`, and `ask_user_question`. The plugin
+  never changes permission presets, approval policies, sandbox behavior, or
+  guard decisions.
+- Config entries `permissionModeGuidance` (default `true`) and
+  `permissionModeHint` (default empty; optional extra text appended to the
+  generated guidance).
+
+### Changed
+
+- `read-permission` and `read-only-commands` default text no longer claim that
+  read-only checks never need approval; approval requirements are now stated
+  from the actual session permission state.
+- Brokered restricted-mode `bash` calls are described with the real
+  Termux/Android behavior: no usable sandbox backend, so an approval escalation
+  to `danger-full-access` may be required and denied/cancelled/unavailable
+  requests must stop.
+- Version bumped to `1.2.0`; `cordis.patch.yml` enables
+  `permissionModeGuidance` by default; README and sanitized verification notes
+  updated with manual permission-switch verification steps.
+
+### Security
+
+- The new section only reads `sandboxPolicy.resolve()` and
+  `approval.overrideOf()`/`approval.config.policy`. It writes no session
+  events, changes no permission state, and contains no credentials or file
+  contents.
+
 ## 1.1.0 - 2026-12-19
 
 ### Added

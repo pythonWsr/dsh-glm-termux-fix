@@ -9,5 +9,6 @@
         textContentCompat: true
         readPermissionClarification: true
         readOnlyCommandExecution: true
+        permissionModeGuidance: true
         diagnostics: true
         autoPatchUpstream: false

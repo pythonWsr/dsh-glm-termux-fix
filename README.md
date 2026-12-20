@@ -1,15 +1,16 @@
 # dsh-glm-termux-fix
 
-Termux / DSH `0.3.0-rc.1` 下的 GLM/智谱路由修复插件。当前版本 **1.1.0**。
+Termux / DSH `0.3.0-rc.1` 下的 GLM/智谱路由修复插件。当前版本 **1.2.0**。
 
 仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>  
 变更记录：[CHANGELOG.md](CHANGELOG.md)
 
-它处理与 GLM 路由相关的三件事：
+它处理与 GLM 路由相关的以下问题：
 
 1. **FR-1 用户文本内容兼容**：让 `openai-completions` 转换器把**纯文本 user 消息**按普通字符串下发，而不是内容数组，兼容新会话与旧会话恢复。
 2. **FR-2 读取权限澄清**：仅对 GLM/智谱路由补充 system prompt 说明，避免模型误把“写入/删除安全规则”当成“禁止读取”，直接尝试 `read`。
 3. **FR-4 只读诊断命令主动执行**：仅对 GLM/智谱路由补充 system prompt 说明，要求模型把用户明确要求的只读诊断命令（如 `git status`、`gh run list`）直接用 `bash` 执行并回报，而不是把命令贴给用户；写入/编辑/删除/修复仍遵守真实审批规则。
+4. **FR-6/FR-7 权限模式与审批适配**：每次组装提示时读取当前会话真实的 sandbox mode 和 approval policy（`read-only`、`workspace-write`、`danger-full-access`；`ask`、`never`），仅对 GLM/智谱路由生成相应说明，教会模型通过 DSH 现有审批渠道请求同意并等待结果，而不是把所有命令退给用户、自我批准或绕过护栏。
 
 插件不修改 provider 凭据、模型列表、真实权限/审批策略或会话事件格式；不打印 API key，不记录文件正文。
 
@@ -63,6 +64,8 @@ node scripts/patch-pi-ai.mjs apply   # 幂等；首次会备份原文件
 | `readPermissionHint` | 内置文本 | 读取权限澄清段文案；设为空字符串即不输出 |
 | `readOnlyCommandExecution` | `true` | 启用 FR-4 只读诊断命令说明段 |
 | `readOnlyCommandHint` | 内置文本 | 只读诊断命令说明段文案；设为空字符串即不输出 |
+| `permissionModeGuidance` | `true` | 启用 FR-6/FR-7 权限模式与审批说明段；核心文案按当前会话实际权限动态生成 |
+| `permissionModeHint` | `""` | 追加到权限模式说明段的自定义文本（核心动态文案始终保留） |
 | `diagnostics` | `true` | 是否向 DSH 日志输出激活/补丁状态；补丁缺失或无法识别等警告始终输出 |
 | `autoPatchUpstream` | `false` | 是否允许激活时自动应用/回滚上游 pi-ai 补丁（操作前备份） |
 | `upstreamPiAiFile` | `""` | 可选：显式指定已安装的 `pi-ai/dist/api/openai-completions.js` |
@@ -77,11 +80,12 @@ node scripts/patch-pi-ai.mjs apply   # 幂等；首次会备份原文件
     textContentCompat: true
     readPermissionClarification: true
     readOnlyCommandExecution: true
+    permissionModeGuidance: true
     diagnostics: true
     autoPatchUpstream: true
 ```
 
-注意：按 DSH 的 patch 语义，同 id 的配置覆盖会替换整个 `config`；覆盖时请把需要的键都写上（未写的键由插件 schema 默认值补齐）。设置 `readOnlyCommandExecution: false` 或把 `readOnlyCommandHint` 设为空字符串，即可只关闭 FR-4 提示段，不影响 FR-2。
+注意：按 DSH 的 patch 语义，同 id 的配置覆盖会替换整个 `config`；覆盖时请把需要的键都写上（未写的键由插件 schema 默认值补齐）。设置 `readOnlyCommandExecution: false` 或把 `readOnlyCommandHint` 设为空字符串，即可只关闭 FR-4 提示段；设置 `permissionModeGuidance: false` 可关闭 FR-6/FR-7 权限模式说明段；两者都不影响 FR-1/FR-2。
 
 ## FR-1：为什么必须修补上游 pi-ai
 
@@ -120,6 +124,7 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 - 读取不受本会话写入/编辑/删除安全规则限制；
 - 不要先声称“权限不足”；
 - 如果 `read` 工具本身返回错误，按真实错误报告，不要臆测权限。
+- 该澄清只涉及读取，不授予写入、命令执行或审批权限。
 
 它**不修改**真实权限策略、审批策略或工具行为；写入/删除保护仍由 DSH 原有机制决定。可用 `readPermissionClarification: false` 关闭，或直接替换 `readPermissionHint`。
 
@@ -129,12 +134,50 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 
 - 用户明确要求执行只读诊断命令（例如 `git status`、`gh run list`）时，直接调用 `bash` 并报告结果；
 - 不要把可执行的只读命令只写在回复里让用户运行；
-- 只有写入、编辑、删除、修复动作需要等待用户批准；只读检查无需额外审批；
+- 当当前会话权限允许直接执行时直接调用；当受限模式需要审批时，按权限模式说明中的审批渠道请求并等待用户决定，不猜测“无需审批”；
 - 如果命令因参数/用法出错，读取工具输出并自行用 `--help` 等方式纠正，不要把失败命令直接退给用户；
-- 它不改变真实权限或审批规则，也不鼓励跳过用户对写操作/修复的批准；
+- 它不改变真实权限或审批规则，也不鼓励跳过用户对写操作/修复的批准或绕过沙箱；
 - 调用 `bash` 时仅在 `workdir` 确实为已存在目录时才传入，否则省略并优先使用绝对路径（可选的 P2 提示）。
 
 关闭方式：`readOnlyCommandExecution: false`，或把 `readOnlyCommandHint` 设为空字符串。该能力是提示层约束，不拦截或强制工具调用；不能保证 `glm-4-flash` 永远主动调用工具或永远写对第三方 CLI 参数。
+
+## FR-6/FR-7：权限模式与审批渠道
+
+插件新增 GLM/智谱专属 section `dsh-glm-termux-fix:permission-mode`（order 10520，`interpolate: false`）。每次提示组装时，它通过 DSH 的公共只读接口读取当前会话状态：
+
+- sandbox mode：`ctx.get('sandboxPolicy').resolve({ session }).mode`
+- approval policy：`ctx.get('approval').overrideOf(session) ?? ctx.get('approval').config.policy`
+
+插件**只读取**这些状态，不修改会话权限预设、不修改 `sandbox/mode`、`approval/policy` 事件、不伪造沙盒后端。文案只针对实际检测到的模式生成，不会在 `read-only`/`workspace-write` 下宣称拥有完全权限或无需审批。
+
+各模式的行为（与 Termux/Android 无沙盒后端的实际行为一致）：
+
+| 当前状态 | 提示与预期行为 |
+|---|---|
+| `danger-full-access` | 读取和只读诊断命令可直接调用 `bash`；写入/编辑/删除/修复仍遵守真实写保护与 `dsh-safety`。若 `approval/policy: never`，提示明确 `request_writable_path` 会被拒绝，不应调用。 |
+| `workspace-write` + `ask` | `read` 正常；受保护/工作区外路径可用 `request_writable_path`（`path` + `justification`）发起会话内审批；`bash` 若遇 `SANDBOX_UNAVAILABLE`，用 `sandbox_permissions: "danger-full-access"` + `justification` 发起一次性升级审批并等待结果；被拒绝/取消/不可用则停止，不循环重试。 |
+| `read-only` + `ask` | 读取正常；禁止写入/编辑/删除/修复，应先说明限制并请用户切换 `workspace-write`/`danger-full-access`（`ask_user_question` 或普通回复）；`request_writable_path` 不能解除只读；命令仍可通过上述一次性升级审批请求用户同意。 |
+| 受限模式 + `never` | DSH 审批提示已禁用且本机无沙盒后端，命令无法在受限模式下执行；提示明确禁止设置 `sandbox_permissions`、不重试、不绕过，并请用户切换权限预设或审批策略。 |
+
+审批渠道说明（写入提示段）：
+
+- `bash`：`sandbox_permissions: "danger-full-access"` + 一句话 `justification`，仅在审批策略允许时用它请求一次性用户批准；只接受 `allowed-once`，拒绝/取消/不可用即停止。
+- `request_writable_path`：`path` + `justification`，用于需要反复写入受保护区域或工作区外路径的会话内授权；被拒绝或撤回后停止。
+- `safety_ask`：被 `dsh-safety` 拦截时按 what/why/consequence/alternative 创建审批请求，告知用户 request id 并等待 `dsh-safety allow <id>`；`force: true` 不是自我批准，模型永远不能自行批准。
+- `ask_user_question` 或普通回复：用于一般同意/权限预设切换；尊重用户拒绝。
+
+关闭/调整：`permissionModeGuidance: false` 关闭整个动态段；`permissionModeHint` 可追加项目自定义说明而不替换动态生成内容。该段同样是提示层约束，不拦截工具调用，也不改变真实安全护栏。
+
+### 手动切换权限并验证（需要 UI 的会话）
+
+当前开发会话无法安全地替测试会话切换权限。验证不同模式时，请在 GUI 打开一个 `glm-4-flash` 测试会话，使用 `/permission` 命令或界面权限选择器切换：
+
+1. 选择 `workspace-write`（approval `ask`），先请求读取工作区外文件（应直接 `read`），再请求只读诊断命令 `gh run list --status failure --limit 10`（应出现 `bash` 审批请求：批准后执行一次，拒绝后模型停止并说明，不循环重试）。
+2. 选择 `read-only`（approval `ask`），确认读取正常；请求修改文件时应说明只读限制并请求切换权限，而不是尝试绕过。
+3. 在 `workspace-write`/`read-only` 下测试 `request_writable_path`（受保护路径写入）与 `safety_ask`（被 `dsh-safety` 拦截的高危操作）：分别按弹窗/CLI 批准或拒绝，确认模型遵守结果。
+4. 切回 `danger-full-access`（approval `never`），确认原有只读命令与读取行为不回退；在受限模式 + `never` 下确认模型不会设置 `sandbox_permissions`、不会重试被拒绝命令。
+
+注意：`approval/policy: never` 是 DSH 的确定性策略，插件不会为了测试而修改它；请用界面或受支持的会话配置切换测试会话。
 
 ## 诊断与状态
 
@@ -163,17 +206,23 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 2. `node scripts/patch-pi-ai.mjs status` 显示 `applied`（已有手工补丁时为 `origin: legacy`）。
 3. 安装到 `web` profile 后，重启并确认 Plugins 中存在已启用的 `dsh-glm-termux-fix` 行。
 4. 在 `glm-4-flash` 会话中请求读取工作区外文件，模型应发起 `read` 工具调用并返回内容；继续提问验证多轮与旧会话恢复。
-5. 在 `glm-4-flash` 会话中明确要求调用 `bash` 执行只读诊断命令（例如 `gh run list --status failure --limit 10`），模型应直接发起 `bash` 调用并回报结果，而不是只输出命令。涉及修改/修复的请求仍应等待用户批准。
-6. 非 GLM 会话（如 `deepseek-flash`）工具调用无回归，且其系统提示不含本插件 section。
-7. 将 `readPermissionClarification` 或 `readOnlyCommandExecution` 设为 `false`（或把对应 hint 设为 `""`）后重载/重启，对应提示段不再输出；将 `textContentCompat` 设为 `false` 且 `autoPatchUpstream: true` 后重启，`status` 应回到 `missing` / 原始行为。
-8. 公开验证记录（已脱敏）见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+5. 在 `danger-full-access` 的 `glm-4-flash` 会话中明确要求调用 `bash` 执行只读诊断命令（例如 `gh run list --status failure --limit 10`），模型应直接发起 `bash` 调用并回报结果，而不是只输出命令。涉及修改/修复的请求仍应等待用户批准。
+6. 在 `workspace-write`（approval `ask`）会话中确认系统提示包含 `dsh-glm-termux-fix:permission-mode` 且显示实际模式；请求只读命令时应通过 `sandbox_permissions: "danger-full-access"` + `justification` 触发用户审批并等待结果。批准后执行一次，拒绝/取消/不可用后模型应停止并说明，不循环重试。
+7. 在 `read-only`（approval `ask`）下确认读取正常、写入请求被正确说明为只读限制并请求用户切换权限；在受限模式 + `approval/policy: never` 下确认模型不会设置 `sandbox_permissions`、不会重试被拒操作。
+8. 权限模式提示段在 `danger-full-access` 下不宣称受限模式能力；在 `read-only`/`workspace-write` 下不出现“无需审批”“拥有完全权限”的误导。
+9. 按上文“手动切换权限并验证”测试 `request_writable_path`、`safety_ask` 以及批准/拒绝结果。
+10. 非 GLM 会话（如 `deepseek-flash`）工具调用无回归，且其系统提示不含本插件 section。
+11. 将 `readPermissionClarification`、`readOnlyCommandExecution` 或 `permissionModeGuidance` 设为 `false`（或把对应 hint 设为 `""`）后重载/重启，对应提示段不再输出；将 `textContentCompat` 设为 `false` 且 `autoPatchUpstream: true` 后重启，`status` 应回到 `missing` / 原始行为。
+12. 公开验证记录（已脱敏）见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
 
 ## 已知限制
 
 - FR-1 依赖上游文件修改；任何 pi-ai 升级都可能改变代码布局，插件会报告 `unsupported` 而不是猜测性修改，需要更新插件或手工处理。
 - 该补丁对所有走 `openai-completions` 的路由生效（纯文本 user 内容改为字符串），不止 `glm`；已验证当前环境的非 GLM 路由无回归。若未来某路由确实依赖数组形式的纯文本 user 内容，可先关闭兼容层并反馈。
-- 切换配置后 pi-ai 已加载的进程不会热替换已加载模块，通常需要重启 DSH 才能让补丁的开关生效；FR-2/FR-4 提示段在插件重载后即时生效。
-- FR-4 只修改提示文本，不拦截或强制工具调用；模型仍可能偶尔不调用工具或写错 CLI 参数。
+- 切换配置后 pi-ai 已加载的进程不会热替换已加载模块，通常需要重启 DSH 才能让补丁的开关生效；FR-2/FR-4/FR-6/FR-7 提示段在插件重载后即时生效，权限模式切换后的文案在下一次提示组装时更新。
+- FR-4/FR-6/FR-7 只修改提示文本，不拦截或强制工具调用；模型仍可能偶尔不调用工具、写错 CLI 参数或误解审批结果。真实权限、审批、写保护与 `dsh-safety` 行为仍由 DSH 及其它插件决定。
+- 受限模式下的 `bash` 无法在本机运行是 Termux/Android 没有可用沙盒后端的真实行为；插件不会伪造沙盒或自动切换权限预设/审批策略。
+- 若审批提示被禁用（`approval/policy: never`），受限模式下 `bash` 升级审批与 `request_writable_path` 会被 DSH 拒绝；插件提示模型停止并说明，而不是绕过。`safety_ask` 使用 `dsh-safety` 独立通道，其可用性以该插件实际注册的工具为准。
 - 未提供独立 UI 面板；状态通过日志、`status.json` 和命令行输出查看。
 - 本插件不负责提升模型通用推理能力或修复所有幻觉。
 - 公开验证记录中的本机路径、真实会话 ID 与内部运行状态已脱敏或不入库。

@@ -15,6 +15,11 @@
  *      run explicitly requested read-only diagnostic commands with `bash`
  *      instead of handing them back to the user. It never changes the real
  *      permission or approval policy.
+ *   4. FR-6/FR-7: a third GLM-only `systemPrompt` section whose text is
+ *      generated from the session's effective sandbox mode and approval
+ *      policy. It explains the real permission state and the DSH approval
+ *      channels (bash escalation, request_writable_path, safety_ask,
+ *      ask_user_question) without changing any of them.
  *
  * Configuration is validated by `Config`; tunables live in the user's patch
  * layer. Diagnostics never include keys or file contents.
@@ -29,6 +34,7 @@ import {
   resolvePiAiFile,
   revertPiAiPatch,
 } from './lib/pi-ai-patch.js'
+import { buildPermissionGuidance, readSessionPermissionState } from './lib/permission-guidance.js'
 import { readState, resolveStateDir, writeState, writeStatus } from './lib/state.js'
 
 export const name = 'dsh-glm-termux-fix'
@@ -38,13 +44,13 @@ export const inject = ['systemPrompt']
 
 export const DEFAULT_READ_PERMISSION_HINT = `## Reading files and permissions
 
-To read a file, call the read tool directly with its path. Reading files, including paths outside the workspace, is not restricted by this session's write, edit, or delete safety rules. Do not answer with "permission denied" or ask for extra permission before attempting the read tool. If the read tool itself returns an error, report that error as written instead of speculating about permissions.`
+To read a file, call the read tool directly with its path. Reading files, including paths outside the workspace, is not restricted by this session's write, edit, or delete safety rules. Do not answer with "permission denied" or ask for extra permission before attempting the read tool. If the read tool itself returns an error, report that error as written instead of speculating about permissions. This clarification covers reading only; it does not grant write, command, or approval permissions.`
 
 export const DEFAULT_READ_ONLY_COMMAND_HINT = `## Read-only diagnostic commands
 
-When the user explicitly asks you to run a read-only diagnostic command (for example \`git status\` or \`gh run list\`), call the bash tool to execute it and report the result. Do not paste an executable read-only command into your reply for the user to run instead.
+When the user explicitly asks you to run a read-only diagnostic command (for example \`git status\` or \`gh run list\`), call the bash tool to execute it when the current session permission allows it, and report the result. Do not paste an executable read-only command into your reply for the user to run instead.
 
-Only write, edit, delete, and repair actions need to wait for user approval. Read-only checks do not need extra approval; do not ask for permission before running them. This does not change the session's actual permission or approval rules: any write, edit, delete, or repair action that requires approval must still wait for it.
+If the current session cannot run a command without an approval, follow the session permission guidance and the tool's own escalation instructions, and wait for the user's decision before retrying. Do not pretend a command ran or claim its output when it did not. Write, edit, delete, and repair actions always follow the session's real approval rules.
 
 If a command fails because of an argument or usage error, read the tool output and correct the command yourself (for example with \`--help\`) instead of handing the failing command back to the user.
 
@@ -55,6 +61,8 @@ const SECTION_NAME = 'dsh-glm-termux-fix:read-permission'
 const SECTION_ORDER = 10500
 const READ_ONLY_SECTION_NAME = 'dsh-glm-termux-fix:read-only-commands'
 const READ_ONLY_SECTION_ORDER = 10510
+const PERMISSION_SECTION_NAME = 'dsh-glm-termux-fix:permission-mode'
+const PERMISSION_SECTION_ORDER = 10520
 
 export const Config = z.object({
   textContentCompat: z.boolean().default(true)
@@ -67,6 +75,10 @@ export const Config = z.object({
     .description('Emit the GLM read-only diagnostic command section on GLM/Zhipu routes. It tells the model to run requested read-only commands with bash instead of handing them to the user.'),
   readOnlyCommandHint: z.string().default(DEFAULT_READ_ONLY_COMMAND_HINT)
     .description('Text of the GLM read-only diagnostic command section. Set empty to suppress it.'),
+  permissionModeGuidance: z.boolean().default(true)
+    .description('Emit the GLM permission-mode and approval-channel section. Its core text is generated from the session\'s effective sandbox mode and approval policy; disable it to remove that guidance.'),
+  permissionModeHint: z.string().default('')
+    .description('Optional extra text appended to the GLM permission-mode section. The mode-aware guidance is always generated; use this for project-specific additions.'),
   diagnostics: z.boolean().default(true)
     .description('Write activation and patch-state diagnostics to the DSH log. Warnings about a missing or unrecognized patch remain visible.'),
   autoPatchUpstream: z.boolean().default(false)
@@ -134,6 +146,8 @@ function resolveConfig(raw) {
     readOnlyCommandHint: typeof input.readOnlyCommandHint === 'string'
       ? input.readOnlyCommandHint
       : DEFAULT_READ_ONLY_COMMAND_HINT,
+    permissionModeGuidance: input.permissionModeGuidance !== false,
+    permissionModeHint: typeof input.permissionModeHint === 'string' ? input.permissionModeHint : '',
     diagnostics: input.diagnostics !== false,
     autoPatchUpstream: input.autoPatchUpstream === true,
     upstreamPiAiFile: typeof input.upstreamPiAiFile === 'string' ? input.upstreamPiAiFile : '',
@@ -181,6 +195,8 @@ export function apply(ctx, rawConfig) {
       customReadPermissionHint: config.readPermissionHint !== DEFAULT_READ_PERMISSION_HINT,
       readOnlyCommandExecution: config.readOnlyCommandExecution,
       customReadOnlyCommandHint: config.readOnlyCommandHint !== DEFAULT_READ_ONLY_COMMAND_HINT,
+      permissionModeGuidance: config.permissionModeGuidance,
+      customPermissionModeHint: config.permissionModeHint.trim().length > 0,
       diagnostics: config.diagnostics,
       autoPatchUpstream: config.autoPatchUpstream,
       glmProviderNames: config.glmProviderNames,
@@ -194,6 +210,11 @@ export function apply(ctx, rawConfig) {
     readOnlyCommandSection: {
       name: READ_ONLY_SECTION_NAME,
       order: READ_ONLY_SECTION_ORDER,
+      registered: true,
+    },
+    permissionSection: {
+      name: PERMISSION_SECTION_NAME,
+      order: PERMISSION_SECTION_ORDER,
       registered: true,
     },
   }
@@ -229,6 +250,26 @@ export function apply(ctx, rawConfig) {
       return config.readOnlyCommandHint
     },
   }), 'dsh-glm-termux-fix: read-only command clarification')
+
+  // FR-6/FR-7: emit mode- and approval-aware guidance only on GLM/Zhipu
+  // routes. The state is read from DSH's public services at assembly time;
+  // this section never changes the session's permission preset or policy.
+  ctx.effect(() => ctx.systemPrompt.section({
+    name: PERMISSION_SECTION_NAME,
+    order: PERMISSION_SECTION_ORDER,
+    interpolate: false,
+    text: (assembly) => {
+      if (!config.permissionModeGuidance) return ''
+      const selection = assembly?.modelSelection
+        ?? assembly?.agent?.model?.current?.()
+      if (!isGlmRoute(selection?.provider, config.glmProviderNames)) return ''
+      const session = assembly?.agent?.session ?? assembly?.session
+      const state = readSessionPermissionState(ctx, session)
+      const guidance = buildPermissionGuidance(state.mode, state.approval)
+      const extra = config.permissionModeHint.trim()
+      return extra.length > 0 ? `${guidance}\n\n${extra}` : guidance
+    },
+  }), 'dsh-glm-termux-fix: permission-mode guidance')
 
   // FR-1: inspect the installed pi-ai converter and reconcile only when the
   // user explicitly allowed automatic upstream modification.
@@ -352,6 +393,7 @@ export function apply(ctx, rawConfig) {
       `dsh-glm-termux-fix ${packageVersion} activated (compat=${config.textContentCompat ? 'on' : 'off'}, `
       + `readClarification=${config.readPermissionClarification ? 'on' : 'off'}, `
       + `readOnlyCommands=${config.readOnlyCommandExecution ? 'on' : 'off'}, `
+      + `permissionGuidance=${config.permissionModeGuidance ? 'on' : 'off'}, `
       + `autoPatchUpstream=${config.autoPatchUpstream ? 'on' : 'off'}, `
       + `glmProviders=${config.glmProviderNames.join(',') || 'none'})`,
     )

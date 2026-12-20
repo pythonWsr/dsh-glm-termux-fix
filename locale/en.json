@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "GLM Termux fix",
-    "description": "Keeps GLM/Zhipu routes working on DSH 0.3.0-rc.1 in Termux. It manages a detectable, backed-up, reversible pi-ai patch so text-only user messages are sent as plain strings, and adds a prompt clarification (GLM routes only) that reading files does not need write/delete permission. It never logs keys or file contents."
+    "description": "Keeps GLM/Zhipu routes working on DSH 0.3.0-rc.1 in Termux. It manages a detectable, backed-up, reversible pi-ai text-content patch and adds GLM-only prompt guidance for reading files, running read-only diagnostic commands, adapting to the session's real sandbox mode and approval policy, and using DSH approval channels. It never logs keys or file contents."
   }
 }

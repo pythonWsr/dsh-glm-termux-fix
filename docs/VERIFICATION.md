@@ -65,6 +65,53 @@ No API keys, credentials, or file contents are reproduced here.
   configuration were added; destructive write tests were intentionally not
   performed.
 
+## 1.2.0 (2026-12-20)
+
+- Reloaded the plugin through `plugin_manager` after the version bump;
+  `application: "applied"` and the status file reported version `1.2.0` with
+  the three GLM-only prompt sections registered. The live configuration
+  schema exposed `permissionModeGuidance` and `permissionModeHint`.
+- Isolated harness checks:
+  - GLM routes received the generated permission guidance; `deepseek-official`
+    received an empty string.
+  - `workspace-write` + `ask` guidance mentioned the real mode and policy, the
+    no-sandbox-backend situation, `sandbox_permissions: "danger-full-access"`
+    with a justification, waiting for `allowed-once`, `request_writable_path`,
+    `safety_ask`, and never approving its own requests.
+  - `read-only` + `ask` guidance stated that writes are not permitted, asked
+    the user to switch the permission preset, and kept the command escalation
+    path.
+  - `danger-full-access` + `never` guidance allowed direct reads/read-only
+    commands and warned that `request_writable_path` is rejected while approval
+    prompts are disabled.
+  - Restricted modes with `approval/policy: never` explicitly forbade setting
+    `sandbox_permissions`, retrying, or bypassing the sandbox.
+  - `readOnlyCommandExecution: false`, `permissionModeGuidance: false`, and
+    empty hint values suppressed their respective sections; the FR-2 section
+    remained available.
+- Live `workspace-write` + `ask` GLM session: the system prompt recorded the
+  `dsh-glm-termux-fix:permission-mode` section with the detected
+  `workspace-write` / `ask` state; a read request called `read` successfully.
+  A requested read-only GitHub Actions diagnostic command produced a `bash`
+  tool call with `sandbox_permissions: "danger-full-access"` and a
+  justification; DSH logged an approval request and waited for the user's
+  decision. The user then approved that request once (`allowed-once`); the
+  approved `bash` call executed and returned the failed-run list, which the
+  assistant reported. The model did not approve its own request. The model
+  first asked the user for the justification wording; the prompt text was
+  tightened to tell it to write the justification itself, and the updated
+  guidance was admitted before the escalation call.
+- Live `danger-full-access` + `never` GLM session: the system prompt recorded
+  `danger-full-access` / `never`; read tool calls worked without an approval
+  prompt.
+- Non-GLM session: no plugin section appeared in its system prompt events, and
+  `read` tool calls still worked.
+- Not live-verified: `read-only` mode behavior and the rejection/session-cancel
+  branch in the `workspace-write` session. Manual UI/CLI verification steps
+  are in README. The `request_writable_path` and `safety_ask` tools are
+  platform-provided; the plugin only describes them in its prompt and did not
+  replace or simulate their approval channels.
+
 ## Patch and rollback checks
 
 ```text

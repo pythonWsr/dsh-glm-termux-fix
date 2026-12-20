@@ -1,8 +1,8 @@
 {
   "name": "dsh-glm-termux-fix",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
-  "description": "Keeps GLM/Zhipu routes working on DSH 0.3.0-rc.1 under Termux: managed, reversible pi-ai text-content compatibility patch plus GLM-only clarifications for reading files and running read-only diagnostic commands.",
+  "description": "Keeps GLM/Zhipu routes working on DSH 0.3.0-rc.1 under Termux: managed, reversible pi-ai text-content compatibility patch plus GLM-only read, diagnostic-command, permission-mode, and approval-channel guidance.",
   "type": "module",
   "exports": {
     ".": "./index.js",
