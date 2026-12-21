@@ -1,6 +1,6 @@
 # dsh-glm-termux-fix
 
-Termux / DSH `0.3.0-rc.1` 下的 GLM/智谱路由修复插件。当前版本 **1.3.1**。
+Termux / DSH `0.3.0-rc.1` 下的 GLM/智谱路由修复插件。当前版本 **1.4.0**。
 
 仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>  
 npm：<https://www.npmjs.com/package/dsh-glm-termux-fix><br>
@@ -13,6 +13,7 @@ npm：<https://www.npmjs.com/package/dsh-glm-termux-fix><br>
 3. **FR-4 只读诊断命令主动执行**：仅对 GLM/智谱路由补充 system prompt 说明，要求模型把用户明确要求的只读诊断命令（如 `git status`、`gh run list`）直接用 `bash` 执行并回报，而不是把命令贴给用户；写入/编辑/删除/修复仍遵守真实审批规则。
 4. **FR-6/FR-7 权限模式与审批适配**：每次组装提示时读取当前会话真实的 sandbox mode 和 approval policy（`read-only`、`workspace-write`、`danger-full-access`；`ask`、`never`），仅对 GLM/智谱路由生成相应说明，教会模型通过 DSH 现有审批渠道请求同意并等待结果，而不是把所有命令退给用户、自我批准或绕过护栏。
 5. **FR-8 会话内 `/glm-fix` 命令**：当 profile 组合了 `@deepseek-ai/dsh-commands` 时，注册 `/glm-fix`，用于查看状态、打开/关闭本会话的提示类修复、按项开关、重置覆盖和查看帮助。命令不产生模型消息；覆盖保存在进程内，按会话隔离，重启/重载后恢复配置默认。
+6. **FR-11 direct / PTC 提示适配**：自动识别当前步骤的工具呈现。direct 模式保留原有的直接工具指引；PTC/Code Mode（顶层只有 `run_code`）改为引导在 `run_code` 内调用 SDK 绑定（`tools.read`、`tools.bash` 等），不再与 `tools:ptc-only` 冲突。不修改 preset、工具呈现、权限或审批机制。
 
 插件不修改 provider 凭据、模型列表、真实权限/审批策略或会话事件格式；不打印 API key，不记录文件正文。
 
@@ -64,7 +65,7 @@ dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix
 也可以使用带版本的公开 tarball：
 
 ```text
-https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.3.1.tar.gz
+https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.4.0.tar.gz
 ```
 
 提示：DSH 的 Git 规格安装由 pnpm 通过 HTTPS 解析 GitHub。如果本机全局 Git 配置把 `https://github.com/` 重写为 `git@github.com:` 而当前 SSH 认证不可用，pnpm 会在 `git ls-remote` 阶段报 `Permission denied (publickey)`；此时可使用 HTTPS tarball 方式，或在本地调整 Git URL 重写/确保 SSH 可用后重试（不要把凭据写入仓库）。
@@ -86,7 +87,7 @@ Plugins（插件）页面 → 添加插件（Add plugin）→ 选择本地目录
 
 - **Git 安装**：用目标 tag 或完整 commit 重新安装，然后重启/重载 DSH：
   ```bash
-  dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix#v1.3.1
+  dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix#v1.4.0
   ```
 - **npm 安装**：在 Plugins 页面更新该插件，或重新执行 `dsh plugin --profile web add dsh-glm-termux-fix`。
 - **本地 `link:` 安装**：在检出目录执行 `git pull --ff-only`，再在 Plugins 页面重新加载/切换该插件，或由 `plugin_manager` 对插件行执行 `set_plugin`（`enabled: true`）。
@@ -110,11 +111,14 @@ node scripts/patch-pi-ai.mjs apply   # 幂等；首次会备份原文件
 |---|---|---|
 | `textContentCompat` | `true` | 启用 FR-1 兼容层（需要 pi-ai 补丁存在或允许自动补齐） |
 | `readPermissionClarification` | `true` | 启用 FR-2 读取权限澄清段 |
-| `readPermissionHint` | 内置文本 | 读取权限澄清段文案；设为空字符串即不输出 |
+| `readPermissionHint` | 内置文本 | **direct** 模式读取权限澄清段文案；设为空字符串即不输出 direct 段 |
+| `readPermissionHintPtc` | 内置文本 | **PTC/Code Mode** 模式读取权限澄清段文案（引导 `run_code` + `tools.read`）；置空关闭 PTC 段 |
 | `readOnlyCommandExecution` | `true` | 启用 FR-4 只读诊断命令说明段 |
-| `readOnlyCommandHint` | 内置文本 | 只读诊断命令说明段文案；设为空字符串即不输出 |
+| `readOnlyCommandHint` | 内置文本 | **direct** 模式只读诊断命令说明段文案；置空关闭 direct 段 |
+| `readOnlyCommandHintPtc` | 内置文本 | **PTC/Code Mode** 模式只读诊断命令说明段文案（引导 `run_code` + `tools.bash`）；置空关闭 PTC 段 |
 | `permissionModeGuidance` | `true` | 启用 FR-6/FR-7 权限模式与审批说明段；核心文案按当前会话实际权限动态生成 |
-| `permissionModeHint` | `""` | 追加到权限模式说明段的自定义文本（核心动态文案始终保留） |
+| `permissionModeHint` | `""` | 追加到 **direct** 权限模式说明段的自定义文本（核心动态文案始终保留） |
+| `permissionModeHintPtc` | `""` | 追加到 **PTC/Code Mode** 权限模式说明段的自定义文本（核心动态文案始终保留） |
 | `diagnostics` | `true` | 是否向 DSH 日志输出激活/补丁状态；补丁缺失或无法识别等警告始终输出 |
 | `autoPatchUpstream` | `false` | 是否允许激活时自动应用/回滚上游 pi-ai 补丁（操作前备份） |
 | `upstreamPiAiFile` | `""` | 可选：显式指定已安装的 `pi-ai/dist/api/openai-completions.js` |
@@ -134,7 +138,23 @@ node scripts/patch-pi-ai.mjs apply   # 幂等；首次会备份原文件
     autoPatchUpstream: true
 ```
 
-注意：按 DSH 的 patch 语义，同 id 的配置覆盖会替换整个 `config`；覆盖时请把需要的键都写上（未写的键由插件 schema 默认值补齐）。设置 `readOnlyCommandExecution: false` 或把 `readOnlyCommandHint` 设为空字符串，即可只关闭 FR-4 提示段；设置 `permissionModeGuidance: false` 可关闭 FR-6/FR-7 权限模式说明段；两者都不影响 FR-1/FR-2。
+注意：按 DSH 的 patch 语义，同 id 的配置覆盖会替换整个 `config`；覆盖时请把需要的键都写上（未写的键由插件 schema 默认值补齐）。设置 `readOnlyCommandExecution: false` 或把 `readOnlyCommandHint`/`readOnlyCommandHintPtc` 设为空字符串，即可关闭 FR-4 提示段；设置 `permissionModeGuidance: false` 可关闭 FR-6/FR-7 权限模式说明段；它们都不影响 FR-1/FR-2。`permissionModeHint` 只追加到 direct 模式，`permissionModeHintPtc` 只追加到 PTC 模式；工具呈现无法识别时使用内置的条件化文案（不追加自定义 hint）。
+
+## 依赖与可选服务
+
+`package.json` 已按 dsh-doc 规范声明以下 peer 依赖（`engines.dsh` 仍单独决定支持的 DSH 版本）：
+
+- **必需**：
+  - `@deepseek-ai/schemastery`：插件 `Config` schema。
+  - `@deepseek-ai/dsh-system-prompt`：`systemPrompt.section()` 服务（插件静态 `inject` 包含 `systemPrompt`）。
+- **可选**（`peerDependenciesMeta.*.optional: true`）：
+  - `@deepseek-ai/dsh-commands`：注册 `/glm-fix`；服务不存在时安全跳过注册，其它功能不受影响。
+  - `@deepseek-ai/dsh-sandbox-policy`：读取当前会话有效 sandbox mode。
+  - `@deepseek-ai/dsh-user-approval`：读取当前会话有效 approval policy。
+  - `@deepseek-ai/dsh-tools`：读取每步的 `toolStep.declarations`（以及可选的 `tools.getAll(agent)`）来判定 direct/PTC 工具呈现。
+  - `@deepseek-ai/dsh-tool-registry-ptc`：PTC/Code Mode 兼容性对端（通过其产生的 `run_code` 顶层声明识别 PTC）；插件不 import 它、不修改其注册、也不修改任何 preset。
+
+插件**不依赖、不修改** `@local/dsh-preset-glm`、`dsh-glm-mode`、`dsh-agent-preset` 或任何本地 preset bundle；代码/文档中没有硬编码本地 preset 路径。非 DSH 运行时依赖只有 `@deepseek-ai/schemastery`（peer）；DSH 包由 DSH 安装解析。npm 安装时可能出现未满足 peer 的警告，由 DSH 0.3.0-rc.1 安装包满足。
 
 ## FR-1：为什么必须修补上游 pi-ai
 
@@ -261,13 +281,33 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 - **FR-1 的 `text-content`**：它是进程级上游 `pi-ai` 文件补丁，状态会如实显示（`applied`/`missing`/`unsupported`/`not-found` 及 origin/pi-ai 版本），但不能通过 `/glm-fix` 按会话即时开关。`/glm-fix text-content on|off` 返回明确说明，不修改任何状态或上游文件。需要全局开关时，修改插件配置 `textContentCompat` 并重载/重启，或使用 `scripts/patch-pi-ai.mjs apply|revert`（会先备份/再还原上游文件）。插件不会伪装关闭或擅自改 profile/上游文件。
 - 命令的 `status`/`help` 与所有提示项只对插件注入的 GLM/智谱提示生效；读取内容/工具调用的其它行为不受影响。
 
+## FR-11：direct 与 PTC/Code Mode 提示适配
+
+DSH 的 PTC preset 在顶层只声明 `run_code`，其他工具是 `run_code` 程序内的 `tools.*` SDK 绑定，system prompt 含 `tools:ptc-only`。旧版插件提示要求“直接调用 read/bash”，与这种工具呈现冲突，GLM 可能只输出“我将读取……”而不发起工具调用。
+
+插件每次组装提示时通过 DSH 的公开数据判断当前工具呈现：
+
+1. 读取 `AssembleContext.toolStep.declarations`（`@deepseek-ai/dsh-tools` 的公开类型）；
+2. 若顶层声明包含 `read`/`bash`，判为 **direct**；若包含 `run_code` 且不直接包含 `read`/`bash`，判为 **PTC/Code Mode**；
+3. 没有可用声明时尝试可选 `tools` 服务的 `getAll(agent)`；仍无法判断则使用内置的**条件化文案**（说明若 read/bash 可直接调用则直接调用，否则在程序入口内用 `tools.*` 绑定），绝不与真实工具清单矛盾。
+
+适配方式（只读取，不修改 preset、工具呈现、权限或审批）：
+
+- `read-permission`：direct 使用 `readPermissionHint`（原默认的直接调用 `read` 文案保持不变）；PTC 使用 `readPermissionHintPtc`，引导在 `run_code` 内调用 `tools.read(...)`，并给出顶层 `run_code` tool call 的参数示例（避免只把 `tools.read` 写成纯文本）。
+- `read-only-commands`：direct 保持原 `readOnlyCommandHint`；PTC 使用 `readOnlyCommandHintPtc`，引导在 `run_code` 内调用 `tools.bash(...)`，不要把 `tools.bash` 写成纯文本，也不要只把命令贴给用户。
+- `permission-mode`：`buildPermissionGuidance(mode, approval, presentation)` 按 direct/PTC 分别生成；PTC 版本把审批渠道写为程序内的 `tools.bash`（`sandbox_permissions` + `justification`）、`tools.request_writable_path`、`tools.safety_ask`、`tools.ask_user_question`，并明确读取/写入/命令都必须在 `run_code` 内调用。审批仍由 DSH 真实机制处理；受限模式、`approval/policy: never`、无沙盒后端时的禁止/等待/停止规则不变。
+- `/glm-fix` 的会话覆盖在 direct/PTC 两种呈现下同样生效（会话覆盖优先于配置默认）；`/glm-fix status` 额外显示当前工具呈现（direct、PTC/Code Mode 或未知）；`text-content` 仍为全局补丁。缺少 `commands` 服务时命令注册安全跳过，不影响三个提示段和补丁。
+- 配置 `readPermissionHintPtc`、`readOnlyCommandHintPtc`、`permissionModeHintPtc` 可分别调整或关闭 PTC 变体；direct 的既有配置键保持原有含义。
+
+验证边界：direct GLM 会话在 1.4.0 重载后仍能在同一 turn 直接调用 `read` 两次并正确回答（未回退）。PTC 会话的系统提示已确认只包含 PTC 变体、与 `tools:ptc-only` 一致；但该会话中的 `glm-4-flash` 即使被明确要求调用 `run_code`，仍可能只输出 `tools.read` 文本而不产生 `tool/call`。这属于模型使用 PTC 工具的能力限制，不是提示段与工具呈现的冲突；需要在新的 PTC 会话或切换 preset 后手动确认。详见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+
 ## FR-9：分发、发现与发布
 
 仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>
 
 - `package.json` 保持合法 bundle 清单：`dsh.bundle.patch` 指向 `cordis.patch.yml`，声明 `engines.dsh: ^0.3.0-rc.1`、`name`/`version`/`files`/`repository`/`homepage`/`bugs`/`license`；`cordis.patch.yml` 的插件行唯一且可加载。
 - 仓库已添加 `dsh-plugin`、`dsh`、`deepseek-harness`、`glm`、`zhipu`、`termux` 等 GitHub topics，供社区索引（如 dshfind 等按 topic 广播的索引）发现；仓库描述说明 GLM/Termux 兼容、权限/审批适配与 `/glm-fix` 命令。
-- 安装/更新路径：npm 包 `dsh-glm-termux-fix`（GUI Add plugin 或 `dsh plugin --profile web add dsh-glm-termux-fix`）、Git 规格（`github:pythonWsr/dsh-glm-termux-fix`）、公开 tarball URL（`https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.3.1.tar.gz`），以及本地目录/`plugin_manager`。
+- 安装/更新路径：npm 包 `dsh-glm-termux-fix`（GUI Add plugin 或 `dsh plugin --profile web add dsh-glm-termux-fix`）、Git 规格（`github:pythonWsr/dsh-glm-termux-fix`）、公开 tarball URL（`https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.4.0.tar.gz`），以及本地目录/`plugin_manager`。
 - 自动发布：`.github/workflows/npm-publish.yml` 在推送 `v*` tag 或手动 `workflow_dispatch` 时运行；使用 npm Trusted Publishing（GitHub OIDC，`id-token: write`，无需 `NPM_TOKEN`）。版本已存在时会跳过发布；若 npm Trusted Publisher 配置了 GitHub Environment，需要在 publish job 中设置同名 `environment`。
 - 每个版本在 `CHANGELOG.md` 记录并打 tag；GitHub Releases 用于发布对应版本的安装说明与变更摘要（若某版本暂未出现在 Releases，以 tag 与 CHANGELOG 为准）。
 - `dsh-promotion.json` 是按 R4 提供的可选推广元数据草案（一句话定位、目标场景、差异点、可接受的推荐形式），其中 `indexStatus` 为 `not-asserted`，**不表示** DSH 或任何社区索引已经接受、收录或验证本插件。DSH 0.3.0-rc.1 不会自动读取该文件；索引站是否消费由各索引自行决定。
@@ -317,6 +357,10 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
     - 在非 GLM/智谱路由会话中运行命令，提示段不会生效且输出明确说明。
 14. 隔离/新 profile 中从公开来源安装（`github:pythonWsr/dsh-glm-termux-fix` 或 tag tarball），确认 bundle 被选中、插件行可运行、`/glm-fix` 已注册；再按 tag 更新并确认版本变化。
 15. 仓库为 public、默认分支 `main`，版本 commit/tag 已推送，GitHub Release 存在，GitHub topics 包含 `dsh-plugin` 等；本地 `git status` 干净，公开文件不含凭据、`.dsh` 状态、真实会话 ID 或本机绝对路径。
+16. **direct GLM 模式**：使用直连 GLM preset 的 `glm-4-flash` 会话，请求读取工作区外文件；确认模型直接调用 `read`（不是 `run_code`），必要时应能在同一 turn 多次调用并正确回答，原有行为不回退。
+17. **PTC/Code Mode**：在 `ptc` preset + `glm-4-flash` 会话中确认系统提示含 `tools:ptc-only`，插件三个 section 使用 PTC 文案（`run_code` + `tools.read`/`tools.bash`，不再要求直接调用 read/bash），`/glm-fix status` 显示工具呈现为 PTC/Code Mode；请求读取文件时观察是否产生 `tool/call` `run_code`。若模型仍只输出文本，请记录为模型能力限制，不要误报为通过。
+18. **缺失 commands 服务降级**：在未组合 `dsh-commands` 的 profile（或隔离测试）中加载插件，确认日志/状态显示命令未注册但不报错，三个提示段与补丁仍工作。
+19. **依赖声明核对**：`package.json` 的 `peerDependencies`/`peerDependenciesMeta` 与 README“依赖与可选服务”一致；插件不依赖/不修改本地 preset `@local/dsh-preset-glm`、`dsh-glm-mode` 或 `dsh-agent-preset`，公开文件中无本地 preset 路径。
 
 ## 已知限制
 
@@ -329,7 +373,8 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 - `/glm-fix` 依赖 profile 中的 `@deepseek-ai/dsh-commands` 服务；缺少该服务时会安全跳过命令注册，提示/补丁功能仍工作。`/glm-fix` 的输出与覆盖只作用于当前会话的插件提示，不改变模型能力、权限或其它插件。
 - `/glm-fix` 的会话覆盖保存在进程内，重启 DSH 或重载插件后恢复配置默认；不持久化到会话日志。`text-content` 是全局上游补丁，不能通过命令按会话切换。
 - 本机现有 `web` profile 中无法通过本插件会话自动切换权限预设，`/glm-fix` 也不能切换权限预设；需要在 GUI 中手动切换后验证相应模式行为。
-- 当前未发布 npm 包，不能通过 npm 包名安装；DSH 0.3.0-rc.1 不会读取 `dsh-promotion.json`，社区索引是否采用该草案由各索引决定。R1~R4 属于 DSH 平台侧需求，不在本插件实现范围。
+- npm 已发布（1.3.1 起）；1.4.0 由 tag 推送触发的 Trusted Publishing 工作流发布（若该工作流尚未完成，以 npm 页面实际版本为准）。DSH 0.3.0-rc.1 不会读取 `dsh-promotion.json`，社区索引是否采用该草案由各索引决定。R1~R4 属于 DSH 平台侧需求，不在本插件实现范围。
+- PTC/Code Mode 下的提示已与 `tools:ptc-only` 对齐，但 `glm-4-flash` 仍可能只输出工具调用文本而不产生 `run_code` 工具调用；这是模型能力限制，需按验证清单在新的/切换后的 PTC 会话手动确认。
 - 未提供独立 UI 面板；状态通过日志、`status.json` 和命令行输出查看。
 - 本插件不负责提升模型通用推理能力或修复所有幻觉。
 - 公开验证记录中的本机路径、真实会话 ID 与内部运行状态已脱敏或不入库。

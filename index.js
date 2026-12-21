@@ -41,6 +41,7 @@ import {
 import { buildPermissionGuidance, readSessionPermissionState } from './lib/permission-guidance.js'
 import { effectivePromptFeature } from './lib/session-overrides.js'
 import { createGlmFixCommandHandler } from './lib/glm-fix-command.js'
+import { detectToolPresentation, toolNamesForAgent } from './lib/tool-presentation.js'
 import { readState, resolveStateDir, writeState, writeStatus } from './lib/state.js'
 
 export const name = 'dsh-glm-termux-fix'
@@ -62,6 +63,40 @@ If a command fails because of an argument or usage error, read the tool output a
 
 When calling bash, pass \`workdir\` only if it is an existing directory; otherwise omit it and prefer absolute paths.`
 
+export const DEFAULT_READ_PERMISSION_HINT_PTC = `## Reading files and permissions (PTC / Code Mode)
+
+This session uses PTC/Code Mode: only the program entry \`run_code\` is directly callable, and \`read\` is an SDK binding inside it. To read a file, issue a top-level \`run_code\` tool call (not plain text) with a program that calls \`tools.read\`, for example:
+{"code": "inspect(await tools.read({ file_path: \\"/path/to/file\\" }))", "description": "Read a file"}
+Do not write \`tools.read(...)\` as plain text in the reply; it must execute inside the \`run_code\` program. Reading files, including paths outside the workspace, is not restricted by this session's write, edit, or delete safety rules. Do not answer with "permission denied" or ask for extra permission before attempting \`tools.read\`; if that binding returns an error, report it as written. This clarification covers reading only; it does not grant write, command, approval, or top-level tool permissions.`
+
+export const DEFAULT_READ_ONLY_COMMAND_HINT_PTC = `## Read-only diagnostic commands (PTC / Code Mode)
+
+In this session only the program entry \`run_code\` is directly callable; \`bash\` is an SDK binding. When the user explicitly asks you to run a read-only diagnostic command (for example \`git status\` or \`gh run list\`), issue a top-level \`run_code\` tool call whose program calls \`tools.bash\`, for example:
+{"code": "inspect(await tools.bash({ description: \\"List failed runs\\", command: \\"gh run list --status failure --limit 10\\" }))", "description": "Run a read-only command"}
+Report the result. Do not write \`tools.bash(...)\` as plain text in the reply and do not paste an executable read-only command for the user to run instead.
+
+If the current session cannot run a command without approval, follow the session permission guidance and the real DSH approval rules, and wait for the user's decision before retrying. Do not pretend a command ran or claim its output when it did not. Write, edit, delete, and repair actions always follow the session's real approval rules.
+
+If a command fails because of an argument or usage error, read the tool output and correct the command yourself (for example with \`--help\`) instead of handing the failing command back to the user.
+
+When calling \`tools.bash\`, pass \`workdir\` only if it is an existing directory; otherwise omit it and prefer absolute paths.`
+
+const DEFAULT_READ_PERMISSION_HINT_CONDITIONAL = `## Reading files and permissions
+
+Use the session's actual declared tool list to choose the form: if \`read\` is directly callable, call the \`read\` tool directly with the path; if only a program entry such as \`run_code\` is directly callable, call \`inspect(await tools.read({ file_path: "..." }))\` inside that program. Never emit a top-level call for a tool name that is not in the tool list. Reading files, including paths outside the workspace, is not restricted by this session's write, edit, or delete safety rules. Do not answer with "permission denied" or ask for extra permission before attempting the read path; if it returns an error, report it as written. This clarification covers reading only; it does not grant write, command, or approval permissions.`
+
+const DEFAULT_READ_ONLY_COMMAND_HINT_CONDITIONAL = `## Read-only diagnostic commands
+
+Use the session's actual declared tool list: if \`bash\` is directly callable, call the \`bash\` tool; if only a program entry such as \`run_code\` is directly callable, call \`inspect(await tools.bash({ description, command, ... }))\` inside that program. Never emit a top-level call for a name not in the tool list.
+
+When the user explicitly asks you to run a read-only diagnostic command (for example \`git status\` or \`gh run list\`), execute it through the form above and report the result. Do not paste an executable read-only command into your reply for the user to run instead.
+
+If the current session cannot run a command without approval, follow the session permission guidance and the real DSH approval rules, and wait for the user's decision before retrying. Do not pretend a command ran or claim its output when it did not. Write, edit, delete, and repair actions always follow the session's real approval rules.
+
+If a command fails because of an argument or usage error, read the tool output and correct the command yourself (for example with \`--help\`).
+
+When invoking the command tool or binding, pass \`workdir\` only if it is an existing directory; otherwise omit it and prefer absolute paths.`
+
 const DEFAULT_GLM_PROVIDERS = ['glm', 'zai', 'zhipuai', 'zhipu']
 const SECTION_NAME = 'dsh-glm-termux-fix:read-permission'
 const SECTION_ORDER = 10500
@@ -81,10 +116,16 @@ export const Config = z.object({
     .description('Emit the GLM read-only diagnostic command section on GLM/Zhipu routes. It tells the model to run requested read-only commands with bash instead of handing them to the user.'),
   readOnlyCommandHint: z.string().default(DEFAULT_READ_ONLY_COMMAND_HINT)
     .description('Text of the GLM read-only diagnostic command section. Set empty to suppress it.'),
+  readPermissionHintPtc: z.string().default(DEFAULT_READ_PERMISSION_HINT_PTC)
+    .description('Text of the reading-permission section when the session uses PTC/Code Mode (run_code + tools.* SDK bindings). Set empty to suppress the PTC variant.'),
+  readOnlyCommandHintPtc: z.string().default(DEFAULT_READ_ONLY_COMMAND_HINT_PTC)
+    .description('Text of the read-only diagnostic command section when the session uses PTC/Code Mode. Set empty to suppress the PTC variant.'),
   permissionModeGuidance: z.boolean().default(true)
     .description('Emit the GLM permission-mode and approval-channel section. Its core text is generated from the session\'s effective sandbox mode and approval policy; disable it to remove that guidance.'),
   permissionModeHint: z.string().default('')
     .description('Optional extra text appended to the GLM permission-mode section. The mode-aware guidance is always generated; use this for project-specific additions.'),
+  permissionModeHintPtc: z.string().default('')
+    .description('Optional extra text appended to the permission-mode section in PTC/Code Mode. The mode-aware PTC guidance is always generated; use this for project-specific additions.'),
   diagnostics: z.boolean().default(true)
     .description('Write activation and patch-state diagnostics to the DSH log. Warnings about a missing or unrecognized patch remain visible.'),
   autoPatchUpstream: z.boolean().default(false)
@@ -152,8 +193,15 @@ function resolveConfig(raw) {
     readOnlyCommandHint: typeof input.readOnlyCommandHint === 'string'
       ? input.readOnlyCommandHint
       : DEFAULT_READ_ONLY_COMMAND_HINT,
+    readPermissionHintPtc: typeof input.readPermissionHintPtc === 'string'
+      ? input.readPermissionHintPtc
+      : DEFAULT_READ_PERMISSION_HINT_PTC,
+    readOnlyCommandHintPtc: typeof input.readOnlyCommandHintPtc === 'string'
+      ? input.readOnlyCommandHintPtc
+      : DEFAULT_READ_ONLY_COMMAND_HINT_PTC,
     permissionModeGuidance: input.permissionModeGuidance !== false,
     permissionModeHint: typeof input.permissionModeHint === 'string' ? input.permissionModeHint : '',
+    permissionModeHintPtc: typeof input.permissionModeHintPtc === 'string' ? input.permissionModeHintPtc : '',
     diagnostics: input.diagnostics !== false,
     autoPatchUpstream: input.autoPatchUpstream === true,
     upstreamPiAiFile: typeof input.upstreamPiAiFile === 'string' ? input.upstreamPiAiFile : '',
@@ -201,8 +249,11 @@ export function apply(ctx, rawConfig) {
       customReadPermissionHint: config.readPermissionHint !== DEFAULT_READ_PERMISSION_HINT,
       readOnlyCommandExecution: config.readOnlyCommandExecution,
       customReadOnlyCommandHint: config.readOnlyCommandHint !== DEFAULT_READ_ONLY_COMMAND_HINT,
+      customReadPermissionHintPtc: config.readPermissionHintPtc !== DEFAULT_READ_PERMISSION_HINT_PTC,
+      customReadOnlyCommandHintPtc: config.readOnlyCommandHintPtc !== DEFAULT_READ_ONLY_COMMAND_HINT_PTC,
       permissionModeGuidance: config.permissionModeGuidance,
       customPermissionModeHint: config.permissionModeHint.trim().length > 0,
+      customPermissionModeHintPtc: config.permissionModeHintPtc.trim().length > 0,
       diagnostics: config.diagnostics,
       autoPatchUpstream: config.autoPatchUpstream,
       glmProviderNames: config.glmProviderNames,
@@ -242,7 +293,10 @@ export function apply(ctx, rawConfig) {
       const selection = assembly?.modelSelection
         ?? assembly?.agent?.model?.current?.()
       if (!isGlmRoute(selection?.provider, config.glmProviderNames)) return ''
-      return config.readPermissionHint
+      const presentation = detectToolPresentation(assembly, ctx)
+      if (presentation === 'ptc') return config.readPermissionHintPtc
+      if (presentation === 'direct') return config.readPermissionHint
+      return DEFAULT_READ_PERMISSION_HINT_CONDITIONAL
     },
   }), 'dsh-glm-termux-fix: read-permission clarification')
 
@@ -259,7 +313,10 @@ export function apply(ctx, rawConfig) {
       const selection = assembly?.modelSelection
         ?? assembly?.agent?.model?.current?.()
       if (!isGlmRoute(selection?.provider, config.glmProviderNames)) return ''
-      return config.readOnlyCommandHint
+      const presentation = detectToolPresentation(assembly, ctx)
+      if (presentation === 'ptc') return config.readOnlyCommandHintPtc
+      if (presentation === 'direct') return config.readOnlyCommandHint
+      return DEFAULT_READ_ONLY_COMMAND_HINT_CONDITIONAL
     },
   }), 'dsh-glm-termux-fix: read-only command clarification')
 
@@ -277,8 +334,12 @@ export function apply(ctx, rawConfig) {
         ?? assembly?.agent?.model?.current?.()
       if (!isGlmRoute(selection?.provider, config.glmProviderNames)) return ''
       const state = readSessionPermissionState(ctx, session)
-      const guidance = buildPermissionGuidance(state.mode, state.approval)
-      const extra = config.permissionModeHint.trim()
+      const presentation = detectToolPresentation(assembly, ctx)
+      const guidance = buildPermissionGuidance(state.mode, state.approval, presentation)
+      const extraSource = presentation === 'ptc'
+        ? config.permissionModeHintPtc
+        : presentation === 'direct' ? config.permissionModeHint : ''
+      const extra = extraSource.trim()
       return extra.length > 0 ? `${guidance}\n\n${extra}` : guidance
     },
   }), 'dsh-glm-termux-fix: permission-mode guidance')
@@ -403,6 +464,7 @@ export function apply(ctx, rawConfig) {
         config,
         isGlmRoute,
         getPatchStatus,
+        getToolNames: (agent) => toolNamesForAgent(ctx, agent),
       }),
     }), 'dsh-glm-termux-fix: /glm-fix command')
     status.command = { name: 'glm-fix', registered: true }

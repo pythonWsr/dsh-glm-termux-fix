@@ -191,6 +191,57 @@ No API keys, credentials, or file contents are reproduced here.
   workflow filename `npm-publish.yml`; if it names a GitHub environment, the
   publish job needs the matching `environment`.
 
+## 1.4.0 (2026-12-21)
+
+- Reloaded through `plugin_manager` after the version bump;
+  `application: "applied"` and the status file reported version `1.4.0` with
+  all three GLM-only prompt sections and `command.registered: true`; the pi-ai
+  patch stayed `applied` / `legacy`.
+- Direct/PTC presentation tests (isolated harness using `toolStep.declarations`
+  and, as a fallback, a stub `tools.getAll(agent)`):
+  - Declarations containing `read`/`bash` selected the direct variants; the
+    generated direct permission guidance was byte-for-byte unchanged from the
+    previous release for all tested mode/approval combinations.
+  - A single `run_code` root declaration selected the PTC variants. All three
+    sections referenced only a top-level `run_code` call plus
+    `tools.read`/`tools.bash`/`tools.request_writable_path`/`tools.safety_ask`/
+    `tools.ask_user_question` SDK bindings, included example `run_code` JSON
+    arguments, and no longer told the model to call read/bash directly.
+  - Unrecognized declarations used conditional wording; the optional tools
+    service provided a working fallback; non-GLM routes yielded empty text.
+  - The new PTC hint config values customized or suppressed only the PTC
+    variants; direct variants were unaffected. `/glm-fix off`/`reset` affected
+    only the invoking Session in PTC assemblies; `status` reported the tool
+    presentation; applying the plugin without a commands service succeeded and
+    left the command unregistered while the prompt sections still worked.
+- Live direct GLM session: after the 1.4.0 reload, the model made two direct
+  `read` tool calls in one turn and answered correctly (no regression).
+- Live PTC/Code Mode GLM session (ptc preset, glm-4-flash): the admitted
+  system prompt used only the PTC variants and remained consistent with
+  `tools:ptc-only`. The model still did not emit a `run_code` tool call when
+  asked to read a new temporary file with random content; it wrote
+  `tools.read` and the JSON arguments as plain text instead. The same happened
+  when the user explicitly instructed it to call `run_code`. This is
+  recorded as a model capability limitation, not as a prompt presentation
+  conflict; the session log contained no `tool/call` event. Manual verification
+  in a new or re-selected PTC session is listed in README.
+- Dependency declarations: `package.json` now declares
+  `@deepseek-ai/dsh-system-prompt` as a peer plus optional peers
+  `@deepseek-ai/dsh-commands`, `@deepseek-ai/dsh-sandbox-policy`,
+  `@deepseek-ai/dsh-user-approval`, `@deepseek-ai/dsh-tools`, and
+  `@deepseek-ai/dsh-tool-registry-ptc` (all marked optional via
+  `peerDependenciesMeta`). The plugin does not depend on or modify the local
+  GLM preset, `dsh-glm-mode`, or `dsh-agent-preset`, and contains no local
+  preset path.
+- Packaging: a packed `1.4.0` tarball installed into a fresh isolated profile
+  with only peer-dependency warnings, selected the bundle, and contained
+  `lib/tool-presentation.js` and the existing runtime files.
+- Release/publication note: the `v1.4.0` tag is the release source and its
+  push triggers the repository's Trusted Publishing workflow; the protected
+  `main` branch update is blocked by the development environment's worktree
+  guard and must be fast-forwarded by the maintainer. Check the repository's
+  Actions/Releases and the npm registry for the actual publication result.
+
 ## Patch and rollback checks
 
 ```text

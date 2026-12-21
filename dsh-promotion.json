@@ -1,16 +1,18 @@
 {
   "schema": "dsh-promotion-draft-1",
   "name": "dsh-glm-termux-fix",
-  "positioning": "Keep DSH's GLM/Zhipu routes reliable on Termux/Android: text-content compatibility, mode-aware reading and diagnostic-command guidance, and honest DSH approval-channel instructions.",
+  "positioning": "Keep DSH's GLM/Zhipu routes reliable on Termux/Android: text-content compatibility, mode-aware reading and diagnostic-command guidance, honest DSH approval-channel instructions, and direct/PTC tool-presentation compatibility.",
   "targetScenarios": [
     "The GLM/Zhipu OpenAI-compatible endpoint ignores array-form user text content.",
     "GLM misreads permission or sandbox messages and asks the user to run read-only checks instead of using tools.",
-    "The user wants to toggle only this session's prompt features with /glm-fix without editing profile files."
+    "The user wants to toggle only this session's prompt features with /glm-fix without editing profile files.",
+    "The GLM route runs under a PTC/Code Mode preset whose only top-level tool is run_code and whose real tools are SDK bindings."
   ],
   "differentiators": [
     "Focused on the concrete DSH 0.3.0-rc.1 and pi-ai 1.10.0 compatibility gaps rather than a generic prompt pack.",
     "The upstream pi-ai patch is detectable, backed up, reversible, and never stacked on the existing manual patch.",
-    "Prompt guidance is generated from the session's real sandbox mode and approval policy; /glm-fix overrides are session-isolated and process-memory only."
+    "Prompt guidance is generated from the session's real sandbox mode and approval policy; /glm-fix overrides are session-isolated and process-memory only.",
+    "Prompt guidance detects direct versus PTC/Code Mode tool presentation and uses run_code/tools.* instructions only when the declared tool list requires them."
   ],
   "recommendedPromotionForms": [
     "community-index-keyword-recommendation",
