@@ -1,8 +1,9 @@
 # dsh-glm-termux-fix
 
-Termux / DSH `0.3.0-rc.1` 下的 GLM/智谱路由修复插件。当前版本 **1.3.0**。
+Termux / DSH `0.3.0-rc.1` 下的 GLM/智谱路由修复插件。当前版本 **1.3.1**。
 
 仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>  
+npm：<https://www.npmjs.com/package/dsh-glm-termux-fix><br>
 变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 它处理与 GLM 路由相关的以下问题：
@@ -30,7 +31,23 @@ DSH 或 pi-ai 升级后，先运行 `node scripts/patch-pi-ai.mjs status`：补�
 
 ## 安装
 
-### 从公开仓库安装（推荐）
+### 从 npm 安装（推荐）
+
+包已发布到 npm（`dsh-glm-termux-fix`）。在 Web 的 **Plugins（插件）→ 添加插件（Add plugin）** 中输入：
+
+```text
+dsh-glm-termux-fix
+```
+
+或在终端用 DSH 自带的 pnpm 转发命令安装（同时把 bundle 加入 `web` profile 的选择列表；若 `web` profile 尚不存在，命令会按模板初始化它）：
+
+```bash
+dsh plugin --profile web add dsh-glm-termux-fix
+```
+
+安装后检查 Plugins 行是否启用；若 DSH 提示需要重启，请从外部重启 `dsh web`（本插件不会杀死当前进程）。
+
+### 从 GitHub 安装（备用）
 
 DSH `0.3.0-rc.1` 的插件管理器接受 Git 规格与 tarball URL（`dsh-plugin-manager` 的 `github:`/Git spec 与 tarball 分支）。在 Web 的 **Plugins（插件）→ 添加插件（Add plugin）** 中输入：
 
@@ -38,7 +55,7 @@ DSH `0.3.0-rc.1` 的插件管理器接受 Git 规格与 tarball URL（`dsh-plugi
 github:pythonWsr/dsh-glm-termux-fix
 ```
 
-或在终端用 DSH 自带的 pnpm 转发命令安装（同时把 bundle 加入 `web` profile 的选择列表；若 `web` profile 尚不存在，命令会按模板初始化它）：
+或在终端：
 
 ```bash
 dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix
@@ -47,10 +64,8 @@ dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix
 也可以使用带版本的公开 tarball：
 
 ```text
-https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.3.0.tar.gz
+https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.3.1.tar.gz
 ```
-
-**npm 来源**：该包目前没有发布到 npm（`package.json` 为 `private: true`），因此不能使用 `npm:` 包名安装；请使用上面的 Git 规格或 tarball。安装后检查 Plugins 行是否启用；若 DSH 提示需要重启，请从外部重启 `dsh web`（本插件不会杀死当前进程）。
 
 提示：DSH 的 Git 规格安装由 pnpm 通过 HTTPS 解析 GitHub。如果本机全局 Git 配置把 `https://github.com/` 重写为 `git@github.com:` 而当前 SSH 认证不可用，pnpm 会在 `git ls-remote` 阶段报 `Permission denied (publickey)`；此时可使用 HTTPS tarball 方式，或在本地调整 Git URL 重写/确保 SSH 可用后重试（不要把凭据写入仓库）。
 
@@ -71,8 +86,9 @@ Plugins（插件）页面 → 添加插件（Add plugin）→ 选择本地目录
 
 - **Git 安装**：用目标 tag 或完整 commit 重新安装，然后重启/重载 DSH：
   ```bash
-  dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix#v1.3.0
+  dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix#v1.3.1
   ```
+- **npm 安装**：在 Plugins 页面更新该插件，或重新执行 `dsh plugin --profile web add dsh-glm-termux-fix`。
 - **本地 `link:` 安装**：在检出目录执行 `git pull --ff-only`，再在 Plugins 页面重新加载/切换该插件，或由 `plugin_manager` 对插件行执行 `set_plugin`（`enabled: true`）。
 - **tarball 安装**：用新版本的 tarball URL 重新执行安装流程。
 - 插件管理器也支持对保存为完整 40 位 commit 的 Git 依赖执行更新；带分支/标签/范围的 Git spec 需要重新指定目标版本。版本说明见 [CHANGELOG.md](CHANGELOG.md)。
@@ -251,7 +267,8 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 
 - `package.json` 保持合法 bundle 清单：`dsh.bundle.patch` 指向 `cordis.patch.yml`，声明 `engines.dsh: ^0.3.0-rc.1`、`name`/`version`/`files`/`repository`/`homepage`/`bugs`/`license`；`cordis.patch.yml` 的插件行唯一且可加载。
 - 仓库已添加 `dsh-plugin`、`dsh`、`deepseek-harness`、`glm`、`zhipu`、`termux` 等 GitHub topics，供社区索引（如 dshfind 等按 topic 广播的索引）发现；仓库描述说明 GLM/Termux 兼容、权限/审批适配与 `/glm-fix` 命令。
-- 安装/更新路径：Git 规格（GUI Add plugin 或 `dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix`）、公开 tarball URL（`https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.3.0.tar.gz`），以及本地目录/`plugin_manager`；npm 尚未发布（见“安装”）。
+- 安装/更新路径：npm 包 `dsh-glm-termux-fix`（GUI Add plugin 或 `dsh plugin --profile web add dsh-glm-termux-fix`）、Git 规格（`github:pythonWsr/dsh-glm-termux-fix`）、公开 tarball URL（`https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.3.1.tar.gz`），以及本地目录/`plugin_manager`。
+- 自动发布：`.github/workflows/npm-publish.yml` 在推送 `v*` tag 或手动 `workflow_dispatch` 时运行；使用 npm Trusted Publishing（GitHub OIDC，`id-token: write`，无需 `NPM_TOKEN`）。版本已存在时会跳过发布；若 npm Trusted Publisher 配置了 GitHub Environment，需要在 publish job 中设置同名 `environment`。
 - 每个版本在 `CHANGELOG.md` 记录并打 tag；GitHub Releases 用于发布对应版本的安装说明与变更摘要（若某版本暂未出现在 Releases，以 tag 与 CHANGELOG 为准）。
 - `dsh-promotion.json` 是按 R4 提供的可选推广元数据草案（一句话定位、目标场景、差异点、可接受的推荐形式），其中 `indexStatus` 为 `not-asserted`，**不表示** DSH 或任何社区索引已经接受、收录或验证本插件。DSH 0.3.0-rc.1 不会自动读取该文件；索引站是否消费由各索引自行决定。
 - R1~R4（内置索引发现层、安装源回退、收录诊断工具、官方推广信号）属于 DSH 平台侧需求，不在本插件实现范围内；本插件只做仓库侧可发现性/安装性准备。

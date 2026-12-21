@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.1 - 2026-12-21
+
+### Added
+
+- Published the package to npm as `dsh-glm-termux-fix` (public registry,
+  version 1.3.1). README now documents the npm install/update path
+  (`dsh-glm-termux-fix`) while keeping Git, tarball and local installs as
+  fallbacks.
+- Added `.github/workflows/npm-publish.yml` for npm Trusted Publishing
+  (GitHub OIDC; no `NPM_TOKEN`). It publishes on `v*` tag pushes or manual
+  dispatch and skips versions already present on npm.
+
+### Changed
+
+- Removed `private: true` from `package.json`; no runtime code changes.
+- Verified `/glm-fix status` and `/glm-fix help` through a live Web UI command
+  invocation in a GLM session.
+
 ## 1.3.0 - 2026-12-20
 
 ### Added

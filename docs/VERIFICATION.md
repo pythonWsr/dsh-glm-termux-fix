@@ -142,6 +142,10 @@ No API keys, credentials, or file contents are reproduced here.
   session because the agent tool set has no slash-command UI dispatch. The
   command is registered in the running process (status flag above); manual
   GUI steps are listed in README's verification checklist.
+- Follow-up (2026-12-21): `/glm-fix status` and `/glm-fix help` were later
+  executed through a live Web command adapter in a GLM session and both
+  returned success. Toggle commands (`on/off/reset`) remained covered by the
+  isolated harness and were not recorded in that UI session.
 - Public installation verification in isolated temporary `DSH_HOME` profiles:
   - `dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix`
     installed the then-current public release (`1.2.0`), added the bundle to
@@ -158,15 +162,34 @@ No API keys, credentials, or file contents are reproduced here.
     SSH; the isolated public-Git test used a temporary empty Git config so
     pnpm could resolve the public repository over HTTPS. README notes this
     transport caveat for users with a similar configuration.
-  - npm installation is not applicable yet because the package is private and
-    unpublished; README documents this rather than claiming an npm path.
-  - Verification of 1.3.0 from the public source depends on pushing its commit
-    and tag; this development session's push to the protected `main` branch
-    was blocked by the local worktree guard, so that final public-source
-    verification and GitHub Release creation require the user's push.
+  - npm publication was not available for 1.3.0 because the package was
+    private; it is available from 1.3.1 onward (see 1.3.1 notes).
+  - The commit, tag and GitHub Release for 1.3.0 were subsequently completed;
+    the public repository install path was verified later.
 - Repository metadata updated: public description now includes the
   permission/approval guidance and `/glm-fix`; topics include `dsh-plugin`,
   `dsh`, `deepseek-harness`, `glm`, `zhipu`, and `termux`.
+
+## 1.3.1 (2026-12-21)
+
+- `/glm-fix status` and `/glm-fix help` were executed through the live Web
+  command adapter and returned success. Toggle commands were covered by the
+  isolated harness (see 1.3.0).
+- npm: `dsh-glm-termux-fix@1.3.1` was published to the public registry
+  (manually with a 2FA-bypass token because the browser could not complete
+  interactive 2FA). `npm view` reports `1.3.1` as `latest`. In a fresh
+  temporary `DSH_HOME`, `dsh plugin --profile web add dsh-glm-termux-fix`
+  installed 1.3.1 and selected its bundle row.
+- `package.json` no longer declares `private`; README documents npm, Git,
+  tarball, and local installation paths.
+- Added `.github/workflows/npm-publish.yml` for npm Trusted Publishing (GitHub
+  OIDC; `id-token: write`, no `NPM_TOKEN`). It runs on `v*` tag pushes and
+  manual dispatch, verifies the tag matches the package version, and skips
+  versions already present on npm.
+- The OIDC publish branch was not exercised by the already-published 1.3.1
+  release; future tagged releases use it. The npm side must be configured with
+  workflow filename `npm-publish.yml`; if it names a GitHub environment, the
+  publish job needs the matching `environment`.
 
 ## Patch and rollback checks
 
