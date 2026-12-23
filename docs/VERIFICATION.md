@@ -242,6 +242,54 @@ No API keys, credentials, or file contents are reproduced here.
   guard and must be fast-forwarded by the maintainer. Check the repository's
   Actions/Releases and the npm registry for the actual publication result.
 
+## 1.5.0 (2026-12-23)
+
+- Reinstalled the local bundle through `plugin_manager` (the profile stores a
+  package copy, so an in-place file edit does not update it without reinstall).
+  The status file reported version `1.5.0`, `command.registered: true`, all
+  three prompt sections, and the pi-ai patch as `applied` / `legacy`.
+- FR-12 live diagnostics: the status file reported the target pi-ai file
+  (`1.10.0`, source `state`), the ESM runtime resolution probe returning the
+  same file with `matchesSelected: true`, and no warnings. `scripts/patch-pi-ai.mjs
+  diagnose` and `status` include the same read-only diagnostics.
+- Synthetic multi-copy / `.asar` test: a temporary profile copy and an
+  `app.asar` path were created alongside the real installation copy. With an
+  explicit `upstreamPiAiFile` override, diagnostics found three copies,
+  selected the explicit `.asar` path, reported `insideAsar: true`, and emitted
+  multiple-copy and `.asar` warnings without writing any file.
+- pi-ai compatibility: `@earendil-works/pi-ai` 1.9.1, 1.10.0, and 1.11.0
+  copies in an isolated temporary directory were inspected as `missing`,
+  applied to `applied` / `plugin`, and reverted back to `missing`; the
+  existing matcher/backup/rollback behavior is preserved.
+- Release/auto-patch decision: `autoPatchUpstream` remains opt-in (`false`) per
+  the original FR-3 requirement. README, startup warnings, and `/glm-fix
+  status` now clearly state that installing the plugin does not mutate pi-ai
+  automatically, that `apply` or `autoPatchUpstream: true` is required, and
+  that a file-level `applied` state is not proof that the running process
+  loaded that patched copy (runtime probe, multiple copies, `.asar`, and
+  restart warnings are shown). Backups, rollback, and explicit
+  `upstreamPiAiFile` remain unchanged.
+- Direct GLM regression after the 1.5.0 reinstall: a read of a newly created
+  temporary file with random content produced a direct `read` tool call and
+  the correct answer. PTC prompt compatibility is unchanged from 1.4.0; the
+  previously documented `glm-4-flash` PTC tool-call limitation remains.
+- FR-13 needs no plugin code change: documentation now uses the correct ids
+  `glm-4.7-flash` and `glm-4.6v-flash`, marks `glm-4.6-vflash` as invalid,
+  and records that low/medium/high are equivalent thinking-on settings,
+  `off` disables thinking, and `reasoning_effort` is GLM-5.2+ only. The plugin
+  does not modify reasoning blocks or provider parameters; the user-corrected
+  profile model/off settings were left untouched.
+- FR-14 evaluation only: `dsh-glm-direct-mode@1.0.0` contains the preset patch
+  but neither the pi-ai user-content patch nor a dependency declaration. The
+  report recommends a dependency/companion-install solution and warns against
+  duplicating patch logic. No files in that repository were modified.
+- Dependencies: `@earendil-works/pi-ai` was added as an optional peer
+  (`^1.9.1`) for the in-process resolution probe; no runtime import was added.
+- Packaging: a locally packed `1.5.0` tarball installed into a fresh isolated
+  profile with only peer-dependency warnings, and selected the bundle.
+- Windows/DSH `0.3.0-rc.3`/Desktop `.asar` behavior was not tested in this
+  environment; the diagnostics intentionally report that as unverified.
+
 ## Patch and rollback checks
 
 ```text

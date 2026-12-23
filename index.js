@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url'
 import z from '@deepseek-ai/schemastery'
 import {
   applyPiAiPatch,
+  diagnosePiAiPatch,
   inspectPiAiPatch,
   resolvePiAiFile,
   revertPiAiPatch,
@@ -432,24 +433,75 @@ export function apply(ctx, rawConfig) {
     logWarn(`dsh-glm-termux-fix: pi-ai patch management failed: ${errorText(error)}`)
   }
 
+  let activationDiagnostics = null
+  try {
+    activationDiagnostics = diagnosePiAiPatch({
+      file: config.upstreamPiAiFile,
+      stateDir,
+      expectApplied: config.textContentCompat,
+      autoPatchUpstream: config.autoPatchUpstream,
+    })
+  } catch (error) {
+    logWarn(`dsh-glm-termux-fix: pi-ai diagnostics failed: ${errorText(error)}`)
+  }
   status.patch = {
     state: patchState,
     origin: patchOrigin,
     file: resolvedFile,
     piAiVersion: resolvedVersion,
     autoPatchUpstream: config.autoPatchUpstream,
+    source: activationDiagnostics?.target?.source ?? null,
+    runtime: activationDiagnostics?.runtime ?? null,
+    copies: activationDiagnostics?.copies ?? [],
+    warnings: activationDiagnostics?.warnings ?? [],
+  }
+  if (activationDiagnostics !== null) {
+    for (const warning of activationDiagnostics.warnings) {
+      logWarn(`dsh-glm-termux-fix: pi-ai diagnostic: ${warning}`)
+    }
   }
 
   // FR-8: read-only callback used by /glm-fix status. It reports the file's
   // current patch state without changing the upstream file or profile.
   const getPatchStatus = () => {
     try {
-      const resolved = resolvePiAiFile({ file: config.upstreamPiAiFile, stateDir })
-      if (resolved.file === null) return { state: 'not-found', origin: null, version: null }
-      const info = inspectPiAiPatch(resolved.file)
-      return { state: info.state, origin: info.origin, version: resolved.version ?? null }
-    } catch {
-      return { state: 'error', origin: null, version: null }
+      const diagnostics = diagnosePiAiPatch({
+        file: config.upstreamPiAiFile,
+        stateDir,
+        expectApplied: config.textContentCompat,
+        autoPatchUpstream: config.autoPatchUpstream,
+      })
+      const target = diagnostics.target
+      return {
+        state: target.state,
+        origin: target.origin,
+        version: target.version,
+        file: target.file,
+        source: target.source,
+        insideAsar: target.insideAsar,
+        fileWritable: target.fileWritable,
+        modifiedAfterProcessStart: target.modifiedAfterProcessStart,
+        runtime: diagnostics.runtime,
+        copies: diagnostics.copies,
+        warnings: diagnostics.warnings,
+        tried: diagnostics.tried,
+        autoPatchUpstream: config.autoPatchUpstream,
+        textContentCompat: config.textContentCompat,
+      }
+    } catch (error) {
+      return {
+        state: 'error',
+        origin: null,
+        version: null,
+        file: null,
+        source: null,
+        runtime: null,
+        copies: [],
+        warnings: [`pi-ai diagnostics failed: ${errorText(error)}`],
+        tried: [],
+        autoPatchUpstream: config.autoPatchUpstream,
+        textContentCompat: config.textContentCompat,
+      }
     }
   }
 

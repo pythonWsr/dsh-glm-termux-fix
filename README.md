@@ -1,6 +1,6 @@
 # dsh-glm-termux-fix
 
-Termux / DSH `0.3.0-rc.1` 下的 GLM/智谱路由修复插件。当前版本 **1.4.0**。
+Termux / DSH `0.3.0-rc.1` / `0.3.0-rc.3` 下的 GLM/智谱路由修复插件。当前版本 **1.5.0**。
 
 仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>  
 npm：<https://www.npmjs.com/package/dsh-glm-termux-fix><br>
@@ -14,6 +14,9 @@ npm：<https://www.npmjs.com/package/dsh-glm-termux-fix><br>
 4. **FR-6/FR-7 权限模式与审批适配**：每次组装提示时读取当前会话真实的 sandbox mode 和 approval policy（`read-only`、`workspace-write`、`danger-full-access`；`ask`、`never`），仅对 GLM/智谱路由生成相应说明，教会模型通过 DSH 现有审批渠道请求同意并等待结果，而不是把所有命令退给用户、自我批准或绕过护栏。
 5. **FR-8 会话内 `/glm-fix` 命令**：当 profile 组合了 `@deepseek-ai/dsh-commands` 时，注册 `/glm-fix`，用于查看状态、打开/关闭本会话的提示类修复、按项开关、重置覆盖和查看帮助。命令不产生模型消息；覆盖保存在进程内，按会话隔离，重启/重载后恢复配置默认。
 6. **FR-11 direct / PTC 提示适配**：自动识别当前步骤的工具呈现。direct 模式保留原有的直接工具指引；PTC/Code Mode（顶层只有 `run_code`）改为引导在 `run_code` 内调用 SDK 绑定（`tools.read`、`tools.bash` 等），不再与 `tools:ptc-only` 冲突。不修改 preset、工具呈现、权限或审批机制。
+7. **FR-12 pi-ai 补丁诊断**：显示目标 pi-ai 文件、版本、补丁状态、运行时解析副本、所有发现的副本（含 pnpm 与 Desktop `.asar` 候选）、可写性与“补丁是否在本进程启动后写入”的警告。文件状态 `applied` 不再被当作运行进程已加载补丁的充分证据。`autoPatchUpstream` 仍默认 `false`，安装后仍需显式 `apply` 或开启自动修补，状态和日志会明确告知。
+8. **FR-13 新 GLM 模型与思考过程**：文档改用正确 model id（`glm-4.7-flash`、`glm-4.6v-flash`），并说明这两个模型的 `low`/`medium`/`high` 等价于开启 thinking、`off` 可关闭、`reasoning_effort` 仅 GLM-5.2+ 支持；插件不改写 reasoning 块或 provider 参数。
+9. **FR-14 跨包说明（待确认）**：评估 `dsh-glm-direct-mode` 与用户输入补丁的关系给出方案；本轮不修改该独立包，需要用户确认后再实施。
 
 插件不修改 provider 凭据、模型列表、真实权限/审批策略或会话事件格式；不打印 API key，不记录文件正文。
 
@@ -21,14 +24,14 @@ npm：<https://www.npmjs.com/package/dsh-glm-termux-fix><br>
 
 | 项目 | 已验证值 |
 |---|---|
-| 平台 | Termux / Android |
-| DSH | `0.3.0-rc.1`（`engines.dsh: ^0.3.0-rc.1`） |
+| 平台 | Termux / Android（Windows Desktop 尚未实测） |
+| DSH | `0.3.0-rc.1`（已验证）；`engines.dsh: ^0.3.0-rc.1` 同时覆盖 `0.3.0-rc.3`，但 Windows 上的 rc.3 未实测 |
 | Profile | `web` |
-| `@earendil-works/pi-ai` | `1.10.0` |
+| `@earendil-works/pi-ai` | 本机 `1.10.0`；`1.9.1`/`1.10.0`/`1.11.0` 的 user 分支补丁匹配已验证 |
 | GLM 路由 | `glm`，模型 `glm-4-flash`，`openai-completions` |
 | 典型 provider 名 | `glm`、`zai`、`zhipuai`、`zhipu`（可配置；名称含 `glm`/`zhipu` 也会匹配） |
 
-DSH 或 pi-ai 升级后，先运行 `node scripts/patch-pi-ai.mjs status`：补丁被覆盖会显示 `missing`，上游代码变化导致无法安全匹配会显示 `unsupported`，后者不会自动改动文件。
+DSH 或 pi-ai 升级后，先运行 `node scripts/patch-pi-ai.mjs status` 或 `node scripts/patch-pi-ai.mjs diagnose`：补丁被覆盖会显示 `missing`，上游代码变化导致无法安全匹配会显示 `unsupported`，后者不会自动改动文件。`/glm-fix status` 还会显示在 DSH 进程内解析到的运行时副本与多副本/asar 警告。
 
 ## 安装
 
@@ -48,6 +51,8 @@ dsh plugin --profile web add dsh-glm-termux-fix
 
 安装后检查 Plugins 行是否启用；若 DSH 提示需要重启，请从外部重启 `dsh web`（本插件不会杀死当前进程）。
 
+**装完请确认 pi-ai 用户输入补丁已实际应用**：安装插件本身**不会**自动改写上游 pi-ai（`autoPatchUpstream` 默认 `false`）。首次使用前请执行插件包内的 `scripts/patch-pi-ai.mjs apply`（在插件检出目录运行 `node scripts/patch-pi-ai.mjs apply`，或运行已安装包中的 `$DSH_HOME/profiles/<profile>/node_modules/dsh-glm-termux-fix/scripts/patch-pi-ai.mjs apply`），或设置 `autoPatchUpstream: true` 后重载/重启 DSH。然后在 DSH 内运行 `/glm-fix status`，检查目标 pi-ai 路径/版本、运行时解析副本、其他副本与 `.asar`/重启警告。文件状态 `applied` 只说明该文件当前包含补丁，不能单独证明运行进程已加载该副本。
+
 ### 从 GitHub 安装（备用）
 
 DSH `0.3.0-rc.1` 的插件管理器接受 Git 规格与 tarball URL（`dsh-plugin-manager` 的 `github:`/Git spec 与 tarball 分支）。在 Web 的 **Plugins（插件）→ 添加插件（Add plugin）** 中输入：
@@ -65,7 +70,7 @@ dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix
 也可以使用带版本的公开 tarball：
 
 ```text
-https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.4.0.tar.gz
+https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.5.0.tar.gz
 ```
 
 提示：DSH 的 Git 规格安装由 pnpm 通过 HTTPS 解析 GitHub。如果本机全局 Git 配置把 `https://github.com/` 重写为 `git@github.com:` 而当前 SSH 认证不可用，pnpm 会在 `git ls-remote` 阶段报 `Permission denied (publickey)`；此时可使用 HTTPS tarball 方式，或在本地调整 Git URL 重写/确保 SSH 可用后重试（不要把凭据写入仓库）。
@@ -87,7 +92,7 @@ Plugins（插件）页面 → 添加插件（Add plugin）→ 选择本地目录
 
 - **Git 安装**：用目标 tag 或完整 commit 重新安装，然后重启/重载 DSH：
   ```bash
-  dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix#v1.4.0
+  dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix#v1.5.0
   ```
 - **npm 安装**：在 Plugins 页面更新该插件，或重新执行 `dsh plugin --profile web add dsh-glm-termux-fix`。
 - **本地 `link:` 安装**：在检出目录执行 `git pull --ff-only`，再在 Plugins 页面重新加载/切换该插件，或由 `plugin_manager` 对插件行执行 `set_plugin`（`enabled: true`）。
@@ -153,6 +158,7 @@ node scripts/patch-pi-ai.mjs apply   # 幂等；首次会备份原文件
   - `@deepseek-ai/dsh-user-approval`：读取当前会话有效 approval policy。
   - `@deepseek-ai/dsh-tools`：读取每步的 `toolStep.declarations`（以及可选的 `tools.getAll(agent)`）来判定 direct/PTC 工具呈现。
   - `@deepseek-ai/dsh-tool-registry-ptc`：PTC/Code Mode 兼容性对端（通过其产生的 `run_code` 顶层声明识别 PTC）；插件不 import 它、不修改其注册、也不修改任何 preset。
+  - `@earendil-works/pi-ai`（`^1.9.1`）：用于 DSH 进程内 `import.meta.resolve` 诊断探测当前可解析的 pi-ai 副本；插件不 import 它、不把它作为未声明依赖，实际版本由 DSH 安装提供。
 
 插件**不依赖、不修改** `@local/dsh-preset-glm`、`dsh-glm-mode`、`dsh-agent-preset` 或任何本地 preset bundle；代码/文档中没有硬编码本地 preset 路径。非 DSH 运行时依赖只有 `@deepseek-ai/schemastery`（peer）；DSH 包由 DSH 安装解析。npm 安装时可能出现未满足 peer 的警告，由 DSH 0.3.0-rc.1 安装包满足。
 
@@ -301,6 +307,50 @@ DSH 的 PTC preset 在顶层只声明 `run_code`，其他工具是 `run_code` �
 
 验证边界：direct GLM 会话在 1.4.0 重载后仍能在同一 turn 直接调用 `read` 两次并正确回答（未回退）。PTC 会话的系统提示已确认只包含 PTC 变体、与 `tools:ptc-only` 一致；但该会话中的 `glm-4-flash` 即使被明确要求调用 `run_code`，仍可能只输出 `tools.read` 文本而不产生 `tool/call`。这属于模型使用 PTC 工具的能力限制，不是提示段与工具呈现的冲突；需要在新的 PTC 会话或切换 preset 后手动确认。详见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
 
+## FR-12：pi-ai 路径/版本/多副本诊断与 Windows 兼容
+
+插件的 FR-1 补丁修改的是上游 `@earendil-works/pi-ai` 的 `dist/api/openai-completions.js`。仅显示 `applied` 只能说明**被检查的那个文件**含补丁，不能证明运行进程加载的就是这个副本（多副本、Desktop asar、补丁在本进程启动后才写入、权限不足都可能造成差异）。插件现在提供以下只读诊断：
+
+- `/glm-fix status` 显示：目标 pi-ai 文件、来源（config/state/auto）、版本、补丁状态/origin、是否在 `.asar` 内、是否可写、是否在本进程启动后被修改；并通过 `import.meta.resolve('@earendil-works/pi-ai/api/openai-completions')`（失败时退回包根路径）报告当前进程**可解析**的 pi-ai 文件，以及与目标是否一致。
+- 多副本搜索：遍历 DSH 安装/入口/当前 profile 的 `node_modules`、`node_modules/.pnpm` 中 `@earendil-works+pi-ai@*` 副本、`NODE_PATH`，以及 Electron `process.resourcesPath` 下 `app.asar`/`app`/`app.asar.unpacked` 候选；发现的每个副本都显示版本、补丁状态与路径。
+- 若未找到、补丁未应用、布局无法识别、存在多个副本、运行时可解析到另一副本、目标不可写、目标位于 `.asar`、或目标在本进程启动后修改，会输出明确警告/修复提示。
+- 命令行：`status` 显示基础状态 + 诊断；`diagnose` 只输出完整诊断；`apply`/`revert` 仍保持检测、备份（`$DSH_HOME/dsh-glm-termux-fix/backups/`）、回滚与显式 `upstreamPiAiFile` 行为。
+- 已独立验证 `@earendil-works/pi-ai` `1.9.1`、`1.10.0`、`1.11.0` 的 user 分支可匹配、可应用/回滚；布局改变时仍返回 `unsupported` 而不写文件。
+- `package.json` 增加了可选的 `@earendil-works/pi-ai` peer（`peerDependenciesMeta.optional: true`），仅用于 DSH 进程内的解析探测；实际依赖仍由 DSH 安装提供。
+
+### `autoPatchUpstream` 默认值评估
+
+本轮**保持 `autoPatchUpstream: false`（opt-in）**，没有改变默认自动改写上游文件的行为，原因如下：
+
+- 原 FR-3 明确要求自动修补默认关闭；自动修改 `node_modules`/打包运行时可能带来权限、校验、安全与回滚风险，且在 Windows Desktop 的 `.asar` 或只读安装中不可控。
+- 若默认自动应用，会把“安装插件”变成“由插件主动改写上游包”，在存在多副本或更新覆盖时难以让用户预期；应保留显式确认。
+- 为保证 FR-1 的可用性，插件在安装文档、启动日志、`/glm-fix status` 中明确告知需要执行 `apply` 或设置 `autoPatchUpstream: true`，不再让人误以为安装即已修复；`/glm-fix status` 会给出目标文件、运行时解析与 `applied` 的局限说明。
+
+### Windows/Desktop 注意
+
+本轮在 Termux/Android 上完成实现与隔离测试；**Windows + DSH `0.3.0-rc.3` 未实测**。如果 pi-ai 位于打包后的 `.asar` 或只读目录中，诊断会报告 `.asar`/不可写/副本或解析不一致；可将 `upstreamPiAiFile` 指向实际可写且被加载的副本，或由平台侧提供可更新的安装/打包路径。补丁在本进程启动后写入时，需要重启 DSH 后再验证；不能用 `applied` 代替运行进程验证。
+
+## FR-13：GLM-4.7-Flash / GLM-4.6V-Flash 与思考过程
+
+正确 model id 为 **`glm-4.7-flash`** 和 **`glm-4.6v-flash`**；`glm-4.6-vflash` 是错误写法（会返回 HTTP 400 / 错误码 1211 “模型不存在”），不要使用。
+
+- 当前 DSH 已能对这两个模型产生 `reasoning` 块；`low`/`medium`/`high` 对这两个模型都等价于“开启 thinking”，不是三种独立强度，`off` 可关闭 thinking。
+- `reasoning_effort`（`max`/`high`/`low` 等）只受 **GLM-5.2 及以上**支持。
+- 本插件不处理/不改写 reasoning 块、不设置 provider 参数、不修改 profile；FR-1 补丁只改 `convertMessages` 的 user 文本分支，因此不影响 assistant reasoning。direct/PTC 提示与 `/glm-fix` 无回归。
+- model id 与 thinking 配置由用户的 profile/provider 配置管理；本插件的示例和验证文档只使用正确 id，错误 id 仅作为“错误示例”标注。
+
+## FR-14：与 `dsh-glm-direct-mode` 的跨包关系（待用户确认，本轮不修改）
+
+`dsh-glm-direct-mode@1.0.0` 目前只有 GLM 直连 preset 的 `cordis.patch.yml`，不含 pi-ai 用户输入补丁，也没有声明依赖 `dsh-glm-termux-fix`；因此在一个干净环境只安装该包时，仍会遇到 user content 数组问题（这不是当前 Windows 故障的原因，Windows 侧需要另行实测）。
+
+评估与建议（未获用户确认前不修改该仓库）：
+
+1. **保持两个包独立 + 明确安装关系（当前已可用）**：用户同时安装 `dsh-glm-direct-mode` 与 `dsh-glm-termux-fix`，并在 README 写明后者是用户输入兼容的前提；风险最低。
+2. **推荐（需确认）：direct-mode 声明与 fix 的依赖/伴随安装关系**：在 direct-mode 的 README/package 声明中依赖 `dsh-glm-termux-fix`（或明确可选 peer + 安装步骤），必要时组合成 bundle 管理；需要验证 DSH 插件管理器依赖解析、两者同时启用时提示段/`/glm-fix` 不重复叠加，以及卸载/升级顺序。
+3. **不推荐：在 direct-mode 复制一份最小补丁**：会产生双份补丁版本、备份/回滚/诊断分叉和重复修改风险；若确实无法建立依赖，才考虑抽取共享库并统一测试。
+
+目前没有任何文件改动落到 `dsh-glm-direct-mode`；待用户确认方案后再实施。
+
 ## FR-9：分发、发现与发布
 
 仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>
@@ -361,6 +411,10 @@ DSH 的 PTC preset 在顶层只声明 `run_code`，其他工具是 `run_code` �
 17. **PTC/Code Mode**：在 `ptc` preset + `glm-4-flash` 会话中确认系统提示含 `tools:ptc-only`，插件三个 section 使用 PTC 文案（`run_code` + `tools.read`/`tools.bash`，不再要求直接调用 read/bash），`/glm-fix status` 显示工具呈现为 PTC/Code Mode；请求读取文件时观察是否产生 `tool/call` `run_code`。若模型仍只输出文本，请记录为模型能力限制，不要误报为通过。
 18. **缺失 commands 服务降级**：在未组合 `dsh-commands` 的 profile（或隔离测试）中加载插件，确认日志/状态显示命令未注册但不报错，三个提示段与补丁仍工作。
 19. **依赖声明核对**：`package.json` 的 `peerDependencies`/`peerDependenciesMeta` 与 README“依赖与可选服务”一致；插件不依赖/不修改本地 preset `@local/dsh-preset-glm`、`dsh-glm-mode` 或 `dsh-agent-preset`，公开文件中无本地 preset 路径。
+20. **FR-12 诊断**：执行 `node scripts/patch-pi-ai.mjs diagnose` 与 `/glm-fix status`，确认显示目标 pi-ai 路径/版本/状态、运行时解析路径、其他副本、`autoPatchUpstream` 与警告；模拟自定义 `upstreamPiAiFile`、多副本与路径含 `.asar` 时输出准确，不修改文件。
+21. **FR-12 默认行为**：确认全新环境在 `autoPatchUpstream: false` 下安装不会自动改上游，并明确提示执行 `apply` 或开启自动修补；开启后重载/重启应备份并应用，`revert` 可还原；补丁在进程启动后写入时重启提示出现。
+22. **FR-13 模型与思考**：确认文档/示例只使用 `glm-4.7-flash`、`glm-4.6v-flash`；错误 id `glm-4.6-vflash` 只作为错误示例出现；`low`/`medium`/`high` 描述为等价开启 thinking、`off` 可关闭、`reasoning_effort` 仅 GLM-5.2+；direct/PTC 与 `/glm-fix` 无回归。
+23. **FR-14 跨包**：本轮不修改 `dsh-glm-direct-mode`；按报告评估方案，待用户确认后再实施依赖/打包闭环。
 
 ## 已知限制
 
@@ -373,8 +427,11 @@ DSH 的 PTC preset 在顶层只声明 `run_code`，其他工具是 `run_code` �
 - `/glm-fix` 依赖 profile 中的 `@deepseek-ai/dsh-commands` 服务；缺少该服务时会安全跳过命令注册，提示/补丁功能仍工作。`/glm-fix` 的输出与覆盖只作用于当前会话的插件提示，不改变模型能力、权限或其它插件。
 - `/glm-fix` 的会话覆盖保存在进程内，重启 DSH 或重载插件后恢复配置默认；不持久化到会话日志。`text-content` 是全局上游补丁，不能通过命令按会话切换。
 - 本机现有 `web` profile 中无法通过本插件会话自动切换权限预设，`/glm-fix` 也不能切换权限预设；需要在 GUI 中手动切换后验证相应模式行为。
-- npm 已发布（1.3.1 起）；1.4.0 由 tag 推送触发的 Trusted Publishing 工作流发布（若该工作流尚未完成，以 npm 页面实际版本为准）。DSH 0.3.0-rc.1 不会读取 `dsh-promotion.json`，社区索引是否采用该草案由各索引决定。R1~R4 属于 DSH 平台侧需求，不在本插件实现范围。
+- npm 已发布（1.3.1 起）；当前版本由 tag 推送触发的 Trusted Publishing 工作流发布（若该工作流尚未完成，以 npm 页面实际版本为准）。DSH 0.3.0-rc.1 不会读取 `dsh-promotion.json`，社区索引是否采用该草案由各索引决定。R1~R4 属于 DSH 平台侧需求，不在本插件实现范围。
 - PTC/Code Mode 下的提示已与 `tools:ptc-only` 对齐，但 `glm-4-flash` 仍可能只输出工具调用文本而不产生 `run_code` 工具调用；这是模型能力限制，需按验证清单在新的/切换后的 PTC 会话手动确认。
+- `autoPatchUpstream` 保持默认 `false`：插件安装不会自动改写上游 pi-ai，需显式 `apply` 或配置开启；只检查到 `applied` 不能证明运行进程已加载补丁，必须结合运行时解析/副本诊断与重启状态。
+- Windows / DSH `0.3.0-rc.3` / Desktop `.asar` 环境未在 Termux 上实测；`import.meta.resolve` 解析探测可帮助定位副本但不等同于运行时模块加载证明；如位于 `.asar` 或只读位置，需设置 `upstreamPiAiFile` 或由平台侧处理。
+- FR-13 的模型 id/thinking 行为由用户 profile 和 DSH/pi-ai 负责，本插件只更新文档，不改写 reasoning 或 provider 参数；FR-14 的 direct-mode 跨包修改尚未确认和实施。
 - 未提供独立 UI 面板；状态通过日志、`status.json` 和命令行输出查看。
 - 本插件不负责提升模型通用推理能力或修复所有幻觉。
 - 公开验证记录中的本机路径、真实会话 ID 与内部运行状态已脱敏或不入库。

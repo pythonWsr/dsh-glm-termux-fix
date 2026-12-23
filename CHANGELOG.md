@@ -1,5 +1,56 @@
 # Changelog
 
+## 1.5.0 - 2026-12-23
+
+### Added
+
+- FR-12: read-only pi-ai patch diagnostics. `diagnosePiAiPatch()` reports the
+  selected target file, version, patch state/origin/source, writability and
+  `.asar` packaging; discovers multiple copies across DSH installation/profile
+  `node_modules`, `node_modules/.pnpm`, `NODE_PATH`, and Electron
+  `process.resourcesPath` asar/app candidates; and compares them with the
+  running process's ESM resolution probe (`import.meta.resolve`, root fallback).
+  Warnings cover missing/unsupported patches, multiple copies, runtime
+  mismatch, unwritable files, `.asar` paths, and a target modified after the
+  process started (restart needed).
+- `/glm-fix status` now shows target file details, runtime resolution,
+  additional copies and diagnostics warnings, including `autoPatchUpstream`.
+- `scripts/patch-pi-ai.mjs diagnose` prints the full diagnostics; `status`
+  includes them; `apply`/`revert` behavior, backups and explicit
+  `upstreamPiAiFile` are unchanged.
+- Optional `@earendil-works/pi-ai` peer declaration (`^1.9.1`) for the
+  in-process resolution probe (no import of pi-ai, no new runtime dependency).
+
+### Changed
+
+- Evaluated `autoPatchUpstream` default `false` against FR-1 and kept it
+  opt-in: automatic upstream mutation remains explicit, while install,
+  startup logs and `/glm-fix status` now clearly state that the patch must be
+  applied and that a file-level `applied` state does not prove the running
+  process loaded that copy. Existing detection, backup, rollback and failure
+  messages are preserved.
+- FR-13 documentation: correct model ids `glm-4.7-flash` and
+  `glm-4.6v-flash` (`glm-4.6-vflash` is marked as an invalid id); low/medium/
+  high are documented as equivalent thinking-on settings, `off` disables
+  thinking, and `reasoning_effort` is documented as GLM-5.2+ only. No code
+  changes were needed for reasoning blocks; the plugin does not modify them.
+- FR-14 evaluation only: documented the `dsh-glm-direct-mode@1.0.0` gap
+  (no pi-ai user-content patch, no dependency declaration) and proposed
+  dependency/companion-install options. The direct-mode repository was not
+  modified; user confirmation is pending.
+- Version bumped to `1.5.0`; README, locale metadata and verification notes
+  updated for FR-12–FR-14.
+
+### Verification notes
+
+- Patch detection/apply/revert tested on `@earendil-works/pi-ai` 1.9.1, 1.10.0
+  and 1.11.0 copies in an isolated temporary directory.
+- Multi-copy and `.asar` diagnostics tested with synthetic copies and an
+  `upstreamPiAiFile` override; Windows Desktop remains unverified.
+- Direct/PTC prompt detection and `/glm-fix` override harness tests remain
+  unchanged; live `glm-4-flash` direct/PTC behavior and the existing limits
+  are documented in `docs/VERIFICATION.md`.
+
 ## 1.4.0 - 2026-12-21
 
 ### Added

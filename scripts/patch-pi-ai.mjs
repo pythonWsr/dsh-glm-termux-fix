@@ -3,6 +3,7 @@
  * Manual, idempotent control of the pi-ai text-content patch.
  *
  *   node scripts/patch-pi-ai.mjs status  [--file <path>]
+ *   node scripts/patch-pi-ai.mjs diagnose [--file <path>]
  *   node scripts/patch-pi-ai.mjs apply   [--file <path>]
  *   node scripts/patch-pi-ai.mjs revert  [--file <path>]
  *
@@ -12,13 +13,14 @@
  */
 import {
   applyPiAiPatch,
+  diagnosePiAiPatch,
   inspectPiAiPatch,
   resolvePiAiFile,
   revertPiAiPatch,
 } from '../lib/pi-ai-patch.js'
 import { readState, resolveStateDir, writeState } from '../lib/state.js'
 
-const COMMANDS = new Set(['status', 'apply', 'revert', 'restore'])
+const COMMANDS = new Set(['status', 'diagnose', 'apply', 'revert', 'restore'])
 const argv = process.argv.slice(2)
 const command = argv.find((value) => COMMANDS.has(value)) ?? 'status'
 const fileIndex = argv.indexOf('--file')
@@ -28,13 +30,21 @@ const fileArgument = fileIndex >= 0 && typeof argv[fileIndex + 1] === 'string'
 const stateDir = resolveStateDir()
 const previous = readState(stateDir) ?? {}
 const resolved = resolvePiAiFile({ file: fileArgument, stateDir })
+const diagnostics = diagnosePiAiPatch({
+  file: fileArgument,
+  stateDir,
+  checkRuntime: false,
+})
 
 if (resolved.file === null) {
-  console.error(JSON.stringify({
+  const failure = {
     ok: false,
+    command,
     error: 'could not locate @earendil-works/pi-ai',
     tried: resolved.tried,
-  }, null, 2))
+  }
+  if (command === 'status' || command === 'diagnose') failure.diagnostics = diagnostics
+  console.log(JSON.stringify(failure, null, 2))
   process.exit(1)
 }
 
@@ -87,6 +97,13 @@ if (command === 'status') {
   result.origin = after.origin
   result.sha256 = after.sha256
   result.backupPath = previous.backupPath ?? null
+  result.diagnostics = diagnostics
+} else if (command === 'diagnose') {
+  result.state = after.state
+  result.origin = after.origin
+  result.sha256 = after.sha256
+  result.backupPath = previous.backupPath ?? null
+  result.diagnostics = diagnostics
 } else {
   result.state = after.state
   result.origin = after.origin

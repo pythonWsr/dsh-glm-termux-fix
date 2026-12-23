@@ -1,7 +1,7 @@
 {
   "name": "dsh-glm-termux-fix",
-  "version": "1.4.0",
-  "description": "Keeps GLM/Zhipu routes working on DSH 0.3.0-rc.1 under Termux: managed, reversible pi-ai text-content compatibility patch, GLM-only read, diagnostic-command, permission-mode, and approval-channel guidance that adapts to direct and PTC/Code Mode tool presentations, and an in-session /glm-fix command.",
+  "version": "1.5.0",
+  "description": "Keeps GLM/Zhipu routes working on DSH 0.3.0-rc.1/rc.3 (Termux verified): managed, reversible pi-ai text-content compatibility patch with path/version/multi-copy/runtime diagnostics, GLM-only guidance that adapts to direct and PTC/Code Mode tool presentations, and an in-session /glm-fix command.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -48,7 +48,8 @@
     "@deepseek-ai/dsh-sandbox-policy": "^0.3.0-rc.1",
     "@deepseek-ai/dsh-user-approval": "^0.3.0-rc.1",
     "@deepseek-ai/dsh-tools": "^0.3.0-rc.1",
-    "@deepseek-ai/dsh-tool-registry-ptc": "^0.3.0-rc.1"
+    "@deepseek-ai/dsh-tool-registry-ptc": "^0.3.0-rc.1",
+    "@earendil-works/pi-ai": "^1.9.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-commands": {
@@ -64,6 +65,9 @@
       "optional": true
     },
     "@deepseek-ai/dsh-tool-registry-ptc": {
+      "optional": true
+    },
+    "@earendil-works/pi-ai": {
       "optional": true
     }
   },
