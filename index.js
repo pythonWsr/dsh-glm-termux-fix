@@ -47,6 +47,8 @@ import { effectivePromptFeature } from './lib/session-overrides.js'
 import { createGlmFixCommandHandler } from './lib/glm-fix-command.js'
 import { detectToolPresentation, toolNamesForAgent } from './lib/tool-presentation.js'
 import { readState, resolveStateDir, writeState, writeStatus } from './lib/state.js'
+import { installSandboxEscalation } from './lib/sandbox-escalation.js'
+import { formatRetryPolicy, readGlmRetryPolicies } from './lib/retry-policy.js'
 
 export const name = 'dsh-glm-termux-fix'
 
@@ -134,6 +136,8 @@ export const Config = z.object({
     .description('Write activation and patch-state diagnostics to the DSH log. Warnings about a missing or unrecognized patch remain visible.'),
   autoPatchUpstream: z.boolean().default(true)
     .description('Apply the pi-ai patch automatically on activation when textContentCompat is on (and restore the original when textContentCompat is off). Defaults to on for new installs; set false to opt out. A pristine backup is written before the first change; restart DSH after a write.'),
+  sandboxEscalation: z.boolean().default(true)
+    .description('For GLM/Zhipu bash/pwsh calls that fail with SANDBOX_UNAVAILABLE in a restricted mode with approval ask, retry once through the existing one-time danger-full-access approval. Never auto-approves; does nothing when approval is never or state is unknown.'),
   upstreamPiAiFile: z.string().default('')
     .description('Optional explicit path to the installed pi-ai dist/api/openai-completions.js. Empty auto-detects from the running DSH installation.'),
   glmProviderNames: z.array(z.string()).default([...DEFAULT_GLM_PROVIDERS])
@@ -208,6 +212,7 @@ function resolveConfig(raw) {
     permissionModeHintPtc: typeof input.permissionModeHintPtc === 'string' ? input.permissionModeHintPtc : '',
     diagnostics: input.diagnostics !== false,
     autoPatchUpstream: input.autoPatchUpstream !== false,
+    sandboxEscalation: input.sandboxEscalation !== false,
     upstreamPiAiFile: typeof input.upstreamPiAiFile === 'string' ? input.upstreamPiAiFile : '',
     glmProviderNames: Array.isArray(input.glmProviderNames)
       ? input.glmProviderNames.filter((entry) => typeof entry === 'string' && entry.length > 0)
@@ -260,9 +265,12 @@ export function apply(ctx, rawConfig) {
       customPermissionModeHintPtc: config.permissionModeHintPtc.trim().length > 0,
       diagnostics: config.diagnostics,
       autoPatchUpstream: config.autoPatchUpstream,
+      sandboxEscalation: config.sandboxEscalation,
       glmProviderNames: config.glmProviderNames,
     },
     patch: null,
+    sandboxEscalation: null,
+    retryPolicy: null,
     promptSection: {
       name: SECTION_NAME,
       order: SECTION_ORDER,
@@ -722,6 +730,56 @@ export function apply(ctx, rawConfig) {
     }
   }
 
+  // FR-17: wrap agent-scoped bash/pwsh definitions so a GLM restricted-mode
+  // SANDBOX_UNAVAILABLE can enter the existing one-time danger-full-access
+  // approval instead of silently stopping. The wrapper delegates unchanged
+  // unless approval is ask, the mode is restricted, and the failure is
+  // SANDBOX_UNAVAILABLE; it never grants approval itself.
+  const sandboxEscalationState = {
+    enabled: config.sandboxEscalation,
+    wrappedAgents: 0,
+    wrappedTools: [],
+    errors: [],
+  }
+  status.sandboxEscalation = sandboxEscalationState
+  if (config.sandboxEscalation) {
+    try {
+      installSandboxEscalation({
+        ctx,
+        isGlmRoute: (provider) => isGlmRoute(provider, config.glmProviderNames),
+        state: sandboxEscalationState,
+        logWarn,
+        onStateChange: (state) => {
+          status.sandboxEscalation = state
+          try {
+            writeStatus(stateDir, status)
+          } catch (error) {
+            logWarn(`dsh-glm-termux-fix: could not update sandbox escalation status: ${errorText(error)}`)
+          }
+        },
+      })
+      if (config.diagnostics) {
+        logInfo(`dsh-glm-termux-fix: sandbox escalation wrappers active on ${sandboxEscalationState.wrappedAgents} agent(s)`)
+      }
+    } catch (error) {
+      sandboxEscalationState.errors.push(errorText(error))
+      logWarn(`dsh-glm-termux-fix: could not install sandbox escalation wrappers: ${errorText(error)}`)
+    }
+  }
+
+  // FR-16: provider retryPolicy belongs to llm-pi-ai.providers.<route>, not to
+  // this plugin. Diagnose the resolved policy but never edit profile settings.
+  const retryPolicyState = readGlmRetryPolicies(ctx, config.glmProviderNames)
+  status.retryPolicy = retryPolicyState
+  if (config.diagnostics) {
+    for (const route of retryPolicyState.routes) {
+      logInfo(`dsh-glm-termux-fix: GLM retry policy ${formatRetryPolicy(route)}`)
+    }
+  }
+  for (const warning of retryPolicyState.warnings) {
+    logWarn(`dsh-glm-termux-fix: ${warning}`)
+  }
+
   // Register /glm-fix only when this composition has the optional commands
   // service; profiles without it keep all prompt and patch features.
   ctx.inject(['commands'], (commandCtx) => {
@@ -736,6 +794,12 @@ export function apply(ctx, rawConfig) {
         getToolNames: (agent) => toolNamesForAgent(ctx, agent),
         applyTextContentPatch: applyGlobalTextContentPatch,
         revertTextContentPatch: revertGlobalTextContentPatch,
+        getSandboxEscalation: () => ({
+          ...sandboxEscalationState,
+          wrappedTools: [...sandboxEscalationState.wrappedTools],
+          errors: [...sandboxEscalationState.errors],
+        }),
+        getRetryPolicyStatus: () => readGlmRetryPolicies(ctx, config.glmProviderNames),
       }),
     }), 'dsh-glm-termux-fix: /glm-fix command')
     status.command = { name: 'glm-fix', registered: true }

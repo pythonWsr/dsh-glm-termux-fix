@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "GLM Termux fix",
-    "description": "Keeps GLM/Zhipu routes working on DSH 0.3.0-rc.1/rc.3 (Termux verified; Windows Desktop untested). It manages a detectable, backed-up, reversible pi-ai text-content patch that is applied automatically on new installs (opt out with autoPatchUpstream: false) and has path/version/multiple-copy/runtime diagnostics. It adds GLM-only guidance adapted to direct versus PTC/Code Mode, plus an optional /glm-fix command that reports state, toggles session prompt features in memory, and can explicitly apply/revert the global patch. It never logs keys or file contents."
+    "description": "Final DSH 0.3.x compatibility release for GLM/Zhipu on Termux (DSH 0.4.0 adapts separately; Windows Desktop untested). It manages a reversible pi-ai text-content patch with automatic apply and diagnostics, reports retryPolicy diagnostics without editing the profile, adds GLM-only direct/PTC guidance, and wires GLM bash/pwsh SANDBOX_UNAVAILABLE into the existing one-time danger-full-access approval. The optional /glm-fix command reports state and manages session/global features. It never logs keys or file contents."
   }
 }

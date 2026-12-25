@@ -1,5 +1,62 @@
 # Changelog
 
+## 1.7.0 - 2026-12-26
+
+Final declared DSH 0.3.x compatibility release. DSH 0.4.0 adaptation is not
+started; `engines.dsh` remains `^0.3.0-rc.1` and this version does not claim
+0.4.0 compatibility.
+
+### Added
+
+- FR-16: read-only retry-policy diagnostics via
+  `ctx.get('llm').providerRetryPolicy(provider)`. Activation logs and
+  `/glm-fix status`/status.json show each configured GLM-style route's
+  `mode`, `maxRetries`, `retryableCodes`, `initialDelayMs`, `maxDelayMs` and
+  `jitterRatio`, and warn while it still uses the short DSH default backoff.
+  README includes an executable profile `retryPolicy` snippet
+  (`initialDelayMs: 5000`, `maxDelayMs: 120000`, `jitterRatio: 0.2`, keep
+  default retryable codes); the plugin never edits the user's profile. The
+  current profile was not modified and still reports the DSH defaults.
+- FR-17: agent-scoped `bash`/`pwsh` tool-definition wrappers that preserve the
+  original schema/description/output/presentation/guidance. Only after an
+  original call throws `SANDBOX_UNAVAILABLE`, and only for a GLM/Zhipu route
+  in a restricted mode with effective approval `ask` and no existing
+  escalation arguments, the wrapper retries once with
+  `sandbox_permissions: danger-full-access` plus a justification. The retry
+  enters the tool's existing one-time approval flow; it never auto-approves.
+  `approval=never`/override-never, danger-full-access, non-GLM routes,
+  unknown services/state, or tool schemas without escalation arguments keep
+  the original behavior/error. `sandboxEscalation: false` disables the
+  wrappers. `/glm-fix status` reports wrapped agents/tools and errors.
+- Optional peers `@deepseek-ai/dsh-llm` and `@deepseek-ai/dsh-agent` for the
+  optional retry-policy/agent services (both `peerDependenciesMeta.optional`).
+
+### Changed
+
+- `/glm-fix` status/help now include FR-16 retry-policy diagnostics and FR-17
+  sandbox-wrapper diagnostics. Existing prompt-session behavior, `/glm-fix
+  on|off|reset`, and explicit global text-content commands are unchanged.
+- README/CHANGELOG/docs updated for the final 0.3.x scope, Windows/0.4
+  limitations, and the FR-17 implementation/verification boundaries.
+- Version bumped to `1.7.0`.
+
+### Verification notes
+
+- Live DSH 0.3.0-rc.1: wrappers registered for live agents (`bash`), normal
+  bash and read calls still worked; `llm.providerRetryPolicy('glm')` reported
+  the default `normal/maxRetries=5/500/10000/0.1` with `RATE_LIMIT` in the
+  retryable set, and the diagnostics warned as designed.
+- Unit tests cover escalation retry, approval never/override-never,
+  danger-full-access, unknown mode, non-GLM provider, existing escalation
+  args, missing schema, wrapper clone preserving schema/guidance, and
+  installer cleanup.
+- Retry-policy diagnostics were unit-tested for default vs recommended
+  policies and validated the recommended object with DSH's
+  `resolveRetryPolicy` helper.
+- Not verified end-to-end: a real approval prompt/approve/reject (automation
+  cannot act as the user's approval answerer), a real 429 after profile
+  config, Windows, and DSH 0.4.0.
+
 ## 1.6.0 - 2026-12-25
 
 ### Added

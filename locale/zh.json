@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "GLM Termux 修复",
-    "description": "在 Termux 的 DSH 0.3.0-rc.1/rc.3 上保持 GLM/智谱路由可用（Windows Desktop 未实测）。插件以可检测、可备份、可回滚的方式管理 pi-ai 文本内容兼容补丁，新安装默认自动应用（可用 autoPatchUpstream: false 关闭），并提供路径/版本/多副本/运行时诊断；仅为 GLM 路由补充适配 direct 与 PTC/Code Mode 的提示；可选的 /glm-fix 命令可查看状态、在进程内切换当前会话提示项，并可显式全局应用/回退补丁。不记录密钥或文件内容。"
+    "description": "面向 Termux 的最终 DSH 0.3.x 兼容版本（DSH 0.4.0 另行适配；Windows Desktop 未实测）。管理可回滚的 pi-ai 文本内容补丁（默认自动应用并提供诊断），只读报告 retryPolicy 诊断而不修改 profile；补充 GLM direct/PTC 提示，并让 GLM 的 bash/pwsh 在 SANDBOX_UNAVAILABLE 后进入现有一次性 danger-full-access 审批。可选 /glm-fix 命令查看状态并管理会话/全局功能。不记录密钥或文件内容。"
   }
 }

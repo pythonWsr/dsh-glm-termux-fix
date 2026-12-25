@@ -339,6 +339,40 @@ No API keys, credentials, or file contents are reproduced here.
 - Windows/DSH `0.3.0-rc.3` default auto-apply, global commands and restart
   hints were not tested in a Windows environment.
 
+## 1.7.0 (2026-12-26)
+
+Final DSH 0.3.x compatibility release. DSH 0.4.0 is not adapted or tested;
+`engines.dsh` remains `^0.3.0-rc.1`.
+
+- FR-16 retry-policy diagnostics: the live local-link reload of `1.7.0`
+  reported `glm` and `zai` routes with the DSH default
+  `normal/maxRetries=5/initialDelayMs=500/maxDelayMs=10000/jitterRatio=0.1`
+  and the default retryable code set containing `RATE_LIMIT`; warnings were
+  emitted. The recommended `initialDelayMs: 5000`, `maxDelayMs: 120000`,
+  `jitterRatio: 0.2` object was accepted by DSH's `resolveRetryPolicy`.
+  A fake extended policy was reported as `meetsRecommendation=yes` with no
+  warning. The current profile was not modified; the user must apply the
+  snippet. A real post-configuration 429 wait was not exercised in this
+  session.
+- FR-17 sandbox escalation: existing logs confirm the failure shape
+  `SandboxUnavailableError` / `SANDBOX_UNAVAILABLE` in a workspace-write +
+  approval-ask session. Agent-scoped wrappers registered for live agents
+  (`bash`, multiple live agents) with no errors, and a normal bash call in a live
+  direct GLM session still succeeded. Unit tests cover: one-time retry with
+  danger-full-access + justification; no retry for approval never, override
+  never, danger-full-access, unknown mode, non-GLM provider, existing
+  escalation arguments, or a schema without `sandbox_permissions`; wrapper
+  schema/description/output/guidance preservation; and cleanup.
+- FR-17 boundary: the second invocation re-enters the bash/pwsh tool's own
+  escalation approval, not the outer `tools/pre-execute` listeners for the
+  same command. The actual approval card/approve/reject UI flow was not
+  completed by this automation session; it needs a manual GUI check with an
+  approval answerer. No approval policy, permission preset, sandbox backend,
+  or other plugin was modified. The original bash/pwsh schema is not
+  dynamically trimmed for approval `never`; the wrapper only declines to
+  auto-retry in that case, leaving DSH's existing rejection behavior.
+- Windows was not tested. DSH 0.4.0 tool APIs are not covered.
+
 ## Patch and rollback checks
 
 ```text

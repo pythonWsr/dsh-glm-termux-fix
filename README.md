@@ -1,6 +1,6 @@
 # dsh-glm-termux-fix
 
-Termux / DSH `0.3.0-rc.1` / `0.3.0-rc.3` 下的 GLM/智谱路由修复插件。当前版本 **1.6.0**。
+Termux / DSH `0.3.0-rc.1` / `0.3.0-rc.3` 下的 GLM/智谱路由修复插件。当前版本 **1.7.0**，是最后一个声明兼容 DSH 0.3.x 的版本；DSH 0.4.0 兼容待上游包与插件适配后另立版本，本版本**不声明兼容 0.4.0**。
 
 仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>  
 npm：<https://www.npmjs.com/package/dsh-glm-termux-fix><br>
@@ -18,15 +18,19 @@ npm：<https://www.npmjs.com/package/dsh-glm-termux-fix><br>
 8. **FR-13 新 GLM 模型与思考过程**：文档改用正确 model id（`glm-4.7-flash`、`glm-4.6v-flash`），并说明这两个模型的 `low`/`medium`/`high` 等价于开启 thinking、`off` 可关闭、`reasoning_effort` 仅 GLM-5.2+ 支持；插件不改写 reasoning 块或 provider 参数。
 9. **FR-14 跨包说明（待确认）**：评估 `dsh-glm-direct-mode` 与用户输入补丁的关系给出方案；本轮不修改该独立包，需要用户确认后再实施。
 10. **FR-15 默认自动应用与全局补丁命令**：新安装默认 `autoPatchUpstream: true`，在 `textContentCompat: true` 时激活自动检测并应用 pi-ai 补丁（先备份；失败不半写），无需命令行 `apply`；显式 `false` 仍是 opt-out。新增 `/glm-fix text-content apply|revert`（`on|off` 为别名）作为显式全局上游操作，明确影响所有会话并提示重启 DSH，不修改 profile、权限或其它插件；`/glm-fix on|off`、`reset`、`status` 不会隐式应用/回退补丁。
+11. **FR-16 GLM 429 重试策略诊断**：读取 `llm` 服务公开的 `providerRetryPolicy`，显示 `glm` 等 provider 路由当前生效的 `mode`/`maxRetries`/`retryableCodes`/`initialDelayMs`/`maxDelayMs`/`jitterRatio`；未达到建议值（`initialDelayMs: 5000`、`maxDelayMs: 120000`、`jitterRatio: 0.2`，保留默认 `retryableCodes` 含 `RATE_LIMIT`）时给出可在 profile 中应用的配置建议，**不自动修改 profile**。
+12. **FR-17 无沙盒后端时的提权条件处理**：通过 agent 作用域的 bash/pwsh 工具定义包装，仅在 GLM/Zhipu 路由、受限模式（`read-only`/`workspace-write`）、审批 `ask` 且原始调用抛出 `SANDBOX_UNAVAILABLE` 时，自动重试一次并带上 `sandbox_permissions: danger-full-access` + `justification`，进入现有一次性审批流程；审批由用户决定。`approval=never`、危险全权限、路由/状态未知或已有提权参数时保持原行为；不修改权限策略、不自动批准、不无限重试。
 
 插件不修改 provider 凭据、模型列表、真实权限/审批策略或会话事件格式；不打印 API key，不记录文件正文。
+
+**0.3.x 收尾**：本版本保留 `engines.dsh: ^0.3.0-rc.1`，不开始 DSH 0.4.0 适配；升级到 0.4.0 前请等待上游包与插件另行发布兼容版本。
 
 ## 环境兼容性
 
 | 项目 | 已验证值 |
 |---|---|
 | 平台 | Termux / Android（Windows Desktop 尚未实测） |
-| DSH | `0.3.0-rc.1`（已验证）；`engines.dsh: ^0.3.0-rc.1` 同时覆盖 `0.3.0-rc.3`，但 Windows 上的 rc.3 未实测 |
+| DSH | `0.3.0-rc.1`（已验证）；`engines.dsh: ^0.3.0-rc.1` 同时覆盖 `0.3.0-rc.3`，但 Windows 上的 rc.3 未实测；**0.4.0 未适配、不兼容** |
 | Profile | `web` |
 | `@earendil-works/pi-ai` | 本机 `1.10.0`；`1.9.1`/`1.10.0`/`1.11.0` 的 user 分支补丁匹配已验证 |
 | GLM 路由 | `glm`，模型 `glm-4-flash`，`openai-completions` |
@@ -71,7 +75,7 @@ dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix
 也可以使用带版本的公开 tarball：
 
 ```text
-https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.6.0.tar.gz
+https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.7.0.tar.gz
 ```
 
 提示：DSH 的 Git 规格安装由 pnpm 通过 HTTPS 解析 GitHub。如果本机全局 Git 配置把 `https://github.com/` 重写为 `git@github.com:` 而当前 SSH 认证不可用，pnpm 会在 `git ls-remote` 阶段报 `Permission denied (publickey)`；此时可使用 HTTPS tarball 方式，或在本地调整 Git URL 重写/确保 SSH 可用后重试（不要把凭据写入仓库）。
@@ -93,7 +97,7 @@ Plugins（插件）页面 → 添加插件（Add plugin）→ 选择本地目录
 
 - **Git 安装**：用目标 tag 或完整 commit 重新安装，然后重启/重载 DSH：
   ```bash
-  dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix#v1.6.0
+  dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix#v1.7.0
   ```
 - **npm 安装**：在 Plugins 页面更新该插件，或重新执行 `dsh plugin --profile web add dsh-glm-termux-fix`。
 - **本地 `link:` 安装**：在检出目录执行 `git pull --ff-only`，再在 Plugins 页面重新加载/切换该插件，或由 `plugin_manager` 对插件行执行 `set_plugin`（`enabled: true`）。
@@ -129,6 +133,7 @@ node scripts/patch-pi-ai.mjs apply   # 幂等；首次会备份原文件
 | `permissionModeHintPtc` | `""` | 追加到 **PTC/Code Mode** 权限模式说明段的自定义文本（核心动态文案始终保留） |
 | `diagnostics` | `true` | 是否向 DSH 日志输出激活/补丁状态；补丁缺失或无法识别等警告始终输出 |
 | `autoPatchUpstream` | `true` | 新安装默认在激活时自动应用/回滚上游 pi-ai 补丁（操作前备份；`textContentCompat` 决定应用或回退）；显式 `false` 为 opt-out |
+| `sandboxEscalation` | `true` | FR-17：为 agent 包装 bash/pwsh，仅在 GLM + 受限模式 + 审批 `ask` + `SANDBOX_UNAVAILABLE` 时重试一次进入现有一次性 `danger-full-access` 审批；`false` 可关闭该包装 |
 | `upstreamPiAiFile` | `""` | 可选：显式指定已安装的 `pi-ai/dist/api/openai-completions.js` |
 | `glmProviderNames` | `["glm","zai","zhipuai","zhipu"]` | 需要提示段的路由名；名称含 `glm`/`zhipu` 也匹配 |
 
@@ -144,6 +149,7 @@ node scripts/patch-pi-ai.mjs apply   # 幂等；首次会备份原文件
     permissionModeGuidance: true
     diagnostics: true
     autoPatchUpstream: true
+    sandboxEscalation: true
 ```
 
 注意：按 DSH 的 patch 语义，同 id 的配置覆盖会替换整个 `config`；覆盖时请把需要的键都写上（未写的键由插件 schema 默认值补齐）。设置 `readOnlyCommandExecution: false` 或把 `readOnlyCommandHint`/`readOnlyCommandHintPtc` 设为空字符串，即可关闭 FR-4 提示段；设置 `permissionModeGuidance: false` 可关闭 FR-6/FR-7 权限模式说明段；它们都不影响 FR-1/FR-2。`permissionModeHint` 只追加到 direct 模式，`permissionModeHintPtc` 只追加到 PTC 模式；工具呈现无法识别时使用内置的条件化文案（不追加自定义 hint）。
@@ -160,6 +166,8 @@ node scripts/patch-pi-ai.mjs apply   # 幂等；首次会备份原文件
   - `@deepseek-ai/dsh-sandbox-policy`：读取当前会话有效 sandbox mode。
   - `@deepseek-ai/dsh-user-approval`：读取当前会话有效 approval policy。
   - `@deepseek-ai/dsh-tools`：读取每步的 `toolStep.declarations`（以及可选的 `tools.getAll(agent)`）来判定 direct/PTC 工具呈现。
+  - `@deepseek-ai/dsh-agent`：监听 `agent/created` / `agent/disposed` 并取得 agent 作用域的 tools 服务（FR-17）；服务/事件不存在时跳过包装。
+  - `@deepseek-ai/dsh-llm`：读取 `ctx.get('llm').providerRetryPolicy(provider)` 的已解析重试策略（FR-16 诊断）；不修改 provider 配置。
   - `@deepseek-ai/dsh-tool-registry-ptc`：PTC/Code Mode 兼容性对端（通过其产生的 `run_code` 顶层声明识别 PTC）；插件不 import 它、不修改其注册、也不修改任何 preset。
   - `@earendil-works/pi-ai`（`^1.9.1`）：用于 DSH 进程内 `import.meta.resolve` 诊断探测当前可解析的 pi-ai 副本；插件不 import 它、不把它作为未声明依赖，实际版本由 DSH 安装提供。
 
@@ -267,7 +275,7 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 /glm-fix [status|on|off|reset|help|<feature> on|off|text-content apply|revert]
 ```
 
-- `/glm-fix` 或 `/glm-fix status`：显示当前路由、各提示项在本会话的生效状态（on/off）、来源（配置默认/会话覆盖）和全局 `text-content` 补丁状态。
+- `/glm-fix` 或 `/glm-fix status`：显示当前路由、各提示项在本会话的生效状态（on/off）、来源（配置默认/会话覆盖）、全局 `text-content` 补丁状态，以及 FR-16/FR-17 的 retryPolicy 与 sandbox 提权包装诊断。
 - `/glm-fix on` / `/glm-fix off`：打开/关闭本会话的全部提示类修复（`read-permission`、`readonly-command`、`permission-mode`）。
 - `/glm-fix <feature> on|off`：按项开关；`all` 等价于全部提示类修复。可用 feature 名：
 - `/glm-fix text-content apply|revert`（`on|off` 为别名）：显式全局应用/回退上游 pi-ai 补丁；使用现有备份/回滚逻辑，影响所有使用该 pi-ai 的会话，并提示需要重启 DSH。`text-content` 仍不能按会话切换。
@@ -356,6 +364,50 @@ DSH 的 PTC preset 在顶层只声明 `run_code`，其他工具是 `run_code` �
 
 目前没有任何文件改动落到 `dsh-glm-direct-mode`；待用户确认方案后再实施。
 
+## FR-16：GLM 429 / RATE_LIMIT 重试等待
+
+**边界**：DSH 0.3 的 `retryPolicy` 属于 `llm-pi-ai.providers.<route>` 的 provider 配置，并在路由注册时被捕获；插件本体不能安全地替换已注册路由的重试策略，也不应修改用户 profile。本插件因此提供**只读诊断 + 可执行配置示例 + 文档**，不声称已替用户生效。
+
+- `/glm-fix status` 与激活日志通过 `ctx.get('llm').providerRetryPolicy(provider)` 显示当前生效的 `mode`、`maxRetries`、`retryableCodes`、`initialDelayMs`、`maxDelayMs`、`jitterRatio`，并标记 `meetsRecommendation`。未配置 `retryPolicy` 的 provider 会显示 DSH 默认 `500 / 10000 / 0.1`，插件会在日志/状态中提示。
+- 建议基线（需要在 profile 中由用户自行应用并重启 DSH）：
+
+```yaml
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      glm:
+        # 保留现有 apiKeyEnv/api/baseURL/models 等字段，只增加下面这段：
+        retryPolicy:
+          mode: normal
+          maxRetries: 5
+          backoff:
+            initialDelayMs: 5000
+            maxDelayMs: 120000
+            jitterRatio: 0.2
+          # 不写 retryableCodes 时保留 DSH 默认集合（含 RATE_LIMIT）
+```
+
+  **重要**：DSH 的 patch 语义中同 id 配置会替换整个 `config`；请编辑现有 `llm-pi-ai` 行，把 `retryPolicy` 加到该行现有的 `providers.glm` 对象里，不要另起一个只含 `retryPolicy` 的同 id 行，否则会覆盖已有 models/baseURL。若也使用 `zai` 等其他 GLM/Zhipu provider 路由，需要分别为其添加（不修改非 GLM provider）。
+- 采用后预期本地退避约为 5s、10s、20s、40s、80s（带 20% jitter，合计约 2.5 分钟，具体受 `Retry-After` 与 `maxDelayMs` 约束），仍是 `normal` 有界重试（5 次），不是无限重试，用户可取消。退避是 provider 路由级、不是按错误码分别配置，所以其它可重试错误也会等待更久。
+- `scripts/patch-pi-ai.mjs` 的 apply/revert 与此无关；若需要观察重试请求，可在设置后查看 DSH 事件/日志中的 `agent/request-error` 与 retry 数据。**当前 profile 未被本插件修改**；只有用户应用配置后 `status` 的 `meetsRecommendation` 才会变为 `yes`。
+
+## FR-17：无沙盒后端时的提权条件处理
+
+**实现方式（DSH 0.3 专用）**：DSH 0.3 的工具声明由 provider/tool registry 拥有，`PromptPresentation` 不再携带工具表，`tools/pre-execute` 也不能改写参数；因此本插件在 Agent 作用域通过公开 tools 服务为 `bash`/`pwsh` 安装一个**同 schema 的执行包装**（不改 provider 声明、不改权限策略、不依赖已过时的 `system-prompt/assemble` 工具裁剪）。
+
+- 包装先原样调用原始工具。仅当原始调用抛出 `SANDBOX_UNAVAILABLE`，且同时满足以下条件，才自动重试**一次**并附带 `sandbox_permissions: danger-full-access` 与非空 `justification`：
+  - 当前 Agent 的 provider 属于插件配置的 GLM/Zhipu 路由（默认 `glm`、`zai`、`zhipuai`、`zhipu`，含 `glm`/`zhipu` 子串）；
+  - 当前会话解析出的 sandbox mode 为 `read-only` 或 `workspace-write`；
+  - 当前会话有效审批策略为 `ask`（`approval.overrideOf(session) ?? approval.config.policy`）；
+  - 模型没有已经传入 `sandbox_permissions` 或 `justification`。
+- 重试进入 bash/pwsh 工具**原有**的一次性审批流程，用户仍可批准或拒绝；包装不会调用审批服务、不自动批准、不绕过审批，也不修改 approval policy。结果写入现有工具结果/审计事件。
+- **不动作**的情况：`approval=never`、`danger-full-access` 会话、非 GLM 路由、sandbox mode/审批/服务/路由不可读、或该工具定义未声明 `sandbox_permissions`。此时原错误原样返回。`sandboxEscalation: false` 可关闭整个包装。
+- 由于 DSH 0.3 的工具声明由 provider/tool registry 拥有、审批策略又可在会话中变化，本插件**不复制**旧 guard 的 `system-prompt/assemble` 工具表裁剪路径，也不动态裁剪 bash/pwsh 原始 schema 中的提权字段；`approval=never` 时只是不进行自动重试，模型若自行携带提权参数仍由 DSH 原有审批/拒绝逻辑处理。
+- 包装在每个 agent 的作用域内通过 `agent.ctx.tools.register()` 遮蔽同名工具定义；模型可见的 name/description/parameters/output/presentation/guidance 与原定义相同（仅 `execute` 包装变化）。插件卸载/重载时释放包装并重新安装；`/glm-fix status` 显示已包装 agent 数与工具名。
+- **验证边界**：当前 Termux DSH 0.3.0-rc.1 已确认 agent 作用域包装注册成功（多个 live agent）、普通 `bash` 调用正常、错误形态为 `SandboxUnavailableError`/`SANDBOX_UNAVAILABLE`；隔离测试覆盖 escalate/never/override-never/danger-full-access/未知 mode/非 GLM/已带参数/无 schema。**实际审批弹窗、批准/拒绝以及批准后命令执行未在本会话中手工完成**（本自动化会话不能代替用户点击审批；不应偷偷自动批准）；需要在有审批答案器的 GUI 会话中手动验证。
+- 兼容缺口：这是 DSH 0.3 的工具作用域实现；DSH 0.4 的工具 API/声明属于另一次适配，本轮不开始。自动化测试无法覆盖真实审批 UI。
+
 ## FR-9：分发、发现与发布
 
 仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>
@@ -421,6 +473,8 @@ DSH 的 PTC preset 在顶层只声明 `run_code`，其他工具是 `run_code` �
 22. **FR-13 模型与思考**：确认文档/示例只使用 `glm-4.7-flash`、`glm-4.6v-flash`；错误 id `glm-4.6-vflash` 只作为错误示例出现；`low`/`medium`/`high` 描述为等价开启 thinking、`off` 可关闭、`reasoning_effort` 仅 GLM-5.2+；direct/PTC 与 `/glm-fix` 无回归。
 23. **FR-14 跨包**：本轮不修改 `dsh-glm-direct-mode`；按报告评估方案，待用户确认后再实施依赖/打包闭环。
 24. **FR-15 全局命令与失败保护**：`/glm-fix text-content apply|revert`（`on|off` 别名）应用/回退成功并提示全局作用域与重启、不改变会话提示项；对 unsupported、不可写、`.asar` 或 not-found 返回具体诊断且文件内容不变；`/glm-fix on|off`、`reset`、`status` 不隐式修改全局补丁。
+25. **FR-16 429 重试策略**：确认 `/glm-fix status`/日志显示 `glm` 当前 `retryPolicy` 并在仍为 `500/10000/0.1` 时警告；由用户在 profile 的现有 `llm-pi-ai` 行加入建议的 `retryPolicy` 并重启后，status 显示 `meetsRecommendation=yes`、`initialDelayMs=5000`/`maxDelayMs=120000`/`jitterRatio=0.2`；再验证 429 不再约 18 秒耗尽 5 次重试。插件不自动应用该配置。
+26. **FR-17 沙盒提权包装**：确认 `/glm-fix status` 显示已包装 agent/tools；在 `workspace-write` + `ask` + 无沙盒后端的 GLM 会话中请求 `bash`，应弹出既有一次性 `danger-full-access` 审批（批准/拒绝由用户操作），不再直接静默返回 `SANDBOX_UNAVAILABLE`；`approval=never`、`danger-full-access`、非 GLM 路由及状态未知时不触发提权重试；普通 bash 与 direct/PTC 无回归。
 
 ## 已知限制
 
@@ -429,6 +483,8 @@ DSH 的 PTC preset 在顶层只声明 `run_code`，其他工具是 `run_code` �
 - 切换配置后 pi-ai 已加载的进程不会热替换已加载模块，通常需要重启 DSH 才能让补丁的开关生效；FR-2/FR-4/FR-6/FR-7 提示段在插件重载后即时生效，权限模式切换后的文案在下一次提示组装时更新。
 - FR-4/FR-6/FR-7 只修改提示文本，不拦截或强制工具调用；模型仍可能偶尔不调用工具、写错 CLI 参数或误解审批结果。真实权限、审批、写保护与 `dsh-safety` 行为仍由 DSH 及其它插件决定。
 - 受限模式下的 `bash` 无法在本机运行是 Termux/Android 没有可用沙盒后端的真实行为；插件不会伪造沙盒或自动切换权限预设/审批策略。
+- FR-16 的 `retryPolicy` 只能由用户在 profile 的 `llm-pi-ai.providers.<route>` 中应用；插件只读诊断和给出建议，不修改 profile，当前 profile 默认仍是 `500/10000/0.1`。实际 429 等待时长未在本轮模拟，需应用配置后由真实限流验证；该退避是 provider 级，非 429 独占。
+- FR-17 是 DSH 0.3 的 agent 作用域工具包装：仅在原调用 `SANDBOX_UNAVAILABLE` 后重试一次并进入工具自身审批路径；第二次调用不会重新执行 `tools/pre-execute` 监听（同一命令已在原调用中通过），但不绕过 bash/pwsh 的提权审批。真实审批弹窗/批准/拒绝未在本自动化会话中手工验证；DSH 0.4 的工具 API 未适配。
 - 若审批提示被禁用（`approval/policy: never`），受限模式下 `bash` 升级审批与 `request_writable_path` 会被 DSH 拒绝；插件提示模型停止并说明，而不是绕过。`safety_ask` 使用 `dsh-safety` 独立通道，其可用性以该插件实际注册的工具为准。
 - `/glm-fix` 依赖 profile 中的 `@deepseek-ai/dsh-commands` 服务；缺少该服务时会安全跳过命令注册，提示/补丁功能仍工作。`/glm-fix` 的输出与覆盖只作用于当前会话的插件提示，不改变模型能力、权限或其它插件。
 - `/glm-fix` 的会话覆盖保存在进程内，重启 DSH 或重载插件后恢复配置默认；不持久化到会话日志。`text-content` 是全局上游补丁，不能按会话切换；只有显式的 `/glm-fix text-content apply|revert` 会修改全局上游文件。
