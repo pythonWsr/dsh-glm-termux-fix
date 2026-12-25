@@ -1,6 +1,6 @@
 # dsh-glm-termux-fix
 
-Termux / DSH `0.3.0-rc.1` / `0.3.0-rc.3` 下的 GLM/智谱路由修复插件。当前版本 **1.5.0**。
+Termux / DSH `0.3.0-rc.1` / `0.3.0-rc.3` 下的 GLM/智谱路由修复插件。当前版本 **1.6.0**。
 
 仓库：<https://github.com/pythonWsr/dsh-glm-termux-fix>  
 npm：<https://www.npmjs.com/package/dsh-glm-termux-fix><br>
@@ -14,9 +14,10 @@ npm：<https://www.npmjs.com/package/dsh-glm-termux-fix><br>
 4. **FR-6/FR-7 权限模式与审批适配**：每次组装提示时读取当前会话真实的 sandbox mode 和 approval policy（`read-only`、`workspace-write`、`danger-full-access`；`ask`、`never`），仅对 GLM/智谱路由生成相应说明，教会模型通过 DSH 现有审批渠道请求同意并等待结果，而不是把所有命令退给用户、自我批准或绕过护栏。
 5. **FR-8 会话内 `/glm-fix` 命令**：当 profile 组合了 `@deepseek-ai/dsh-commands` 时，注册 `/glm-fix`，用于查看状态、打开/关闭本会话的提示类修复、按项开关、重置覆盖和查看帮助。命令不产生模型消息；覆盖保存在进程内，按会话隔离，重启/重载后恢复配置默认。
 6. **FR-11 direct / PTC 提示适配**：自动识别当前步骤的工具呈现。direct 模式保留原有的直接工具指引；PTC/Code Mode（顶层只有 `run_code`）改为引导在 `run_code` 内调用 SDK 绑定（`tools.read`、`tools.bash` 等），不再与 `tools:ptc-only` 冲突。不修改 preset、工具呈现、权限或审批机制。
-7. **FR-12 pi-ai 补丁诊断**：显示目标 pi-ai 文件、版本、补丁状态、运行时解析副本、所有发现的副本（含 pnpm 与 Desktop `.asar` 候选）、可写性与“补丁是否在本进程启动后写入”的警告。文件状态 `applied` 不再被当作运行进程已加载补丁的充分证据。`autoPatchUpstream` 仍默认 `false`，安装后仍需显式 `apply` 或开启自动修补，状态和日志会明确告知。
+7. **FR-12 pi-ai 补丁诊断**：显示目标 pi-ai 文件、版本、补丁状态、运行时解析副本、所有发现的副本（含 pnpm 与 Desktop `.asar` 候选）、可写性与“补丁是否在本进程启动后写入”的警告。文件状态 `applied` 不再被当作运行进程已加载补丁的充分证据。新安装默认自动应用（FR-15），显式 `autoPatchUpstream: false` 可 opt-out；状态和日志会明确告知。
 8. **FR-13 新 GLM 模型与思考过程**：文档改用正确 model id（`glm-4.7-flash`、`glm-4.6v-flash`），并说明这两个模型的 `low`/`medium`/`high` 等价于开启 thinking、`off` 可关闭、`reasoning_effort` 仅 GLM-5.2+ 支持；插件不改写 reasoning 块或 provider 参数。
 9. **FR-14 跨包说明（待确认）**：评估 `dsh-glm-direct-mode` 与用户输入补丁的关系给出方案；本轮不修改该独立包，需要用户确认后再实施。
+10. **FR-15 默认自动应用与全局补丁命令**：新安装默认 `autoPatchUpstream: true`，在 `textContentCompat: true` 时激活自动检测并应用 pi-ai 补丁（先备份；失败不半写），无需命令行 `apply`；显式 `false` 仍是 opt-out。新增 `/glm-fix text-content apply|revert`（`on|off` 为别名）作为显式全局上游操作，明确影响所有会话并提示重启 DSH，不修改 profile、权限或其它插件；`/glm-fix on|off`、`reset`、`status` 不会隐式应用/回退补丁。
 
 插件不修改 provider 凭据、模型列表、真实权限/审批策略或会话事件格式；不打印 API key，不记录文件正文。
 
@@ -51,7 +52,7 @@ dsh plugin --profile web add dsh-glm-termux-fix
 
 安装后检查 Plugins 行是否启用；若 DSH 提示需要重启，请从外部重启 `dsh web`（本插件不会杀死当前进程）。
 
-**装完请确认 pi-ai 用户输入补丁已实际应用**：安装插件本身**不会**自动改写上游 pi-ai（`autoPatchUpstream` 默认 `false`）。首次使用前请执行插件包内的 `scripts/patch-pi-ai.mjs apply`（在插件检出目录运行 `node scripts/patch-pi-ai.mjs apply`，或运行已安装包中的 `$DSH_HOME/profiles/<profile>/node_modules/dsh-glm-termux-fix/scripts/patch-pi-ai.mjs apply`），或设置 `autoPatchUpstream: true` 后重载/重启 DSH。然后在 DSH 内运行 `/glm-fix status`，检查目标 pi-ai 路径/版本、运行时解析副本、其他副本与 `.asar`/重启警告。文件状态 `applied` 只说明该文件当前包含补丁，不能单独证明运行进程已加载该副本。
+**首次激活会自动检查并应用 pi-ai 用户输入补丁**：新安装默认 `autoPatchUpstream: true`（在 `textContentCompat: true` 时生效），无需在命令行执行 `apply`。插件会先备份再应用，并在日志/状态中提示：如果补丁是在当前 DSH 进程启动后写入的，请重启 DSH 再验证。显式设置 `autoPatchUpstream: false` 可 opt-out（此时只诊断并报告 `missing`，不写上游文件）。也可显式执行 `/glm-fix text-content apply|revert`（`on|off` 为别名；全局上游操作，影响所有会话，需要重启）或插件包内的 `scripts/patch-pi-ai.mjs apply|revert`。安装后请在 DSH 内运行 `/glm-fix status`，检查目标 pi-ai 路径/版本、运行时解析副本、其他副本与 `.asar`/重启警告。文件状态 `applied` 只说明该文件当前包含补丁，不能单独证明运行进程已加载该副本。
 
 ### 从 GitHub 安装（备用）
 
@@ -70,7 +71,7 @@ dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix
 也可以使用带版本的公开 tarball：
 
 ```text
-https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.5.0.tar.gz
+https://github.com/pythonWsr/dsh-glm-termux-fix/archive/refs/tags/v1.6.0.tar.gz
 ```
 
 提示：DSH 的 Git 规格安装由 pnpm 通过 HTTPS 解析 GitHub。如果本机全局 Git 配置把 `https://github.com/` 重写为 `git@github.com:` 而当前 SSH 认证不可用，pnpm 会在 `git ls-remote` 阶段报 `Permission denied (publickey)`；此时可使用 HTTPS tarball 方式，或在本地调整 Git URL 重写/确保 SSH 可用后重试（不要把凭据写入仓库）。
@@ -92,21 +93,23 @@ Plugins（插件）页面 → 添加插件（Add plugin）→ 选择本地目录
 
 - **Git 安装**：用目标 tag 或完整 commit 重新安装，然后重启/重载 DSH：
   ```bash
-  dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix#v1.5.0
+  dsh plugin --profile web add github:pythonWsr/dsh-glm-termux-fix#v1.6.0
   ```
 - **npm 安装**：在 Plugins 页面更新该插件，或重新执行 `dsh plugin --profile web add dsh-glm-termux-fix`。
 - **本地 `link:` 安装**：在检出目录执行 `git pull --ff-only`，再在 Plugins 页面重新加载/切换该插件，或由 `plugin_manager` 对插件行执行 `set_plugin`（`enabled: true`）。
 - **tarball 安装**：用新版本的 tarball URL 重新执行安装流程。
 - 插件管理器也支持对保存为完整 40 位 commit 的 Git 依赖执行更新；带分支/标签/范围的 Git spec 需要重新指定目标版本。版本说明见 [CHANGELOG.md](CHANGELOG.md)。
 
-**重要前提**：FR-1 的兼容修改落在上游 `@earendil-works/pi-ai` 文件上（原因见下）。`autoPatchUpstream` 默认关闭，插件默认只**检测和报告**，不会自动改写上游文件。如果环境中已有手工补丁，插件会识别并在日志/状态中标记为 `applied`（`origin=legacy`）；全新环境或升级覆盖后，先执行：
+**重要前提**：FR-1 的兼容修改落在上游 `@earendil-works/pi-ai` 文件上（原因见下）。新安装默认 `autoPatchUpstream: true`：当 `textContentCompat: true` 时，插件在激活时自动检测；补丁缺失则调用现有补丁逻辑（先备份、原子写入、可回退），补丁已存在（包括手工/legacy 补丁）则不重复写入。显式配置 `autoPatchUpstream: false` 是 opt-out，此时插件只**检测和报告**，不会自动改写上游文件。
+
+如果环境中已有手工补丁，插件会识别并在日志/状态中标记为 `applied`（`origin=legacy`）。命令行不再是一般使用的前置步骤；需要手动处理时可执行：
 
 ```bash
 cd <checkout-dir>
 node scripts/patch-pi-ai.mjs apply   # 幂等；首次会备份原文件
 ```
 
-或把 `autoPatchUpstream` 设为 `true` 后重启 DSH，由插件在激活时自动应用（会先备份）。
+或保持/设置 `autoPatchUpstream: true` 后重启 DSH，由插件在激活时自动应用（会先备份）。插件不会自动重启 DSH；若补丁是在当前进程启动后写入的，请在 `status` 提示后自行重启。
 
 ## 配置项
 
@@ -125,7 +128,7 @@ node scripts/patch-pi-ai.mjs apply   # 幂等；首次会备份原文件
 | `permissionModeHint` | `""` | 追加到 **direct** 权限模式说明段的自定义文本（核心动态文案始终保留） |
 | `permissionModeHintPtc` | `""` | 追加到 **PTC/Code Mode** 权限模式说明段的自定义文本（核心动态文案始终保留） |
 | `diagnostics` | `true` | 是否向 DSH 日志输出激活/补丁状态；补丁缺失或无法识别等警告始终输出 |
-| `autoPatchUpstream` | `false` | 是否允许激活时自动应用/回滚上游 pi-ai 补丁（操作前备份） |
+| `autoPatchUpstream` | `true` | 新安装默认在激活时自动应用/回滚上游 pi-ai 补丁（操作前备份；`textContentCompat` 决定应用或回退）；显式 `false` 为 opt-out |
 | `upstreamPiAiFile` | `""` | 可选：显式指定已安装的 `pi-ai/dist/api/openai-completions.js` |
 | `glmProviderNames` | `["glm","zai","zhipuai","zhipu"]` | 需要提示段的路由名；名称含 `glm`/`zhipu` 也匹配 |
 
@@ -261,22 +264,23 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 用法（大小写不敏感；额外空白被忽略；未知参数报错且不改状态）：
 
 ```text
-/glm-fix [status|on|off|reset|help|<feature> on|off]
+/glm-fix [status|on|off|reset|help|<feature> on|off|text-content apply|revert]
 ```
 
 - `/glm-fix` 或 `/glm-fix status`：显示当前路由、各提示项在本会话的生效状态（on/off）、来源（配置默认/会话覆盖）和全局 `text-content` 补丁状态。
 - `/glm-fix on` / `/glm-fix off`：打开/关闭本会话的全部提示类修复（`read-permission`、`readonly-command`、`permission-mode`）。
 - `/glm-fix <feature> on|off`：按项开关；`all` 等价于全部提示类修复。可用 feature 名：
+- `/glm-fix text-content apply|revert`（`on|off` 为别名）：显式全局应用/回退上游 pi-ai 补丁；使用现有备份/回滚逻辑，影响所有使用该 pi-ai 的会话，并提示需要重启 DSH。`text-content` 仍不能按会话切换。
 
 | 提示项 | 可用名 | 对应配置键 |
 |---|---|---|
 | 读取权限澄清 | `read-permission` / `readPermissionClarification` | `readPermissionClarification` |
 | 只读诊断命令说明 | `readonly-command` / `readOnlyCommandExecution` / `read-only-command` | `readOnlyCommandExecution` |
 | 权限模式与审批说明 | `permission-mode` / `permissionModeGuidance` | `permissionModeGuidance` |
-| 全局文本内容补丁 | `text-content` / `textContentCompat`（只报告状态，不支持会话切换） | `textContentCompat` |
+| 全局文本内容补丁 | `text-content` / `textContentCompat`（显式 apply/revert；不支持会话切换） | `textContentCompat` |
 | 全部提示类修复 | `all` | 前三个提示项的组合 |
 
-- `/glm-fix reset`：清除本会话的全部覆盖，恢复配置默认。
+- `/glm-fix reset`：清除本会话的提示项覆盖，恢复配置默认；不回退全局补丁。
 - `/glm-fix help`：显示用法与作用域说明。
 
 作用域与真实性：
@@ -284,7 +288,7 @@ node scripts/patch-pi-ai.mjs revert   # 幂等回滚到原始 user 分支
 - 会话覆盖以当前活动 Session 对象为键保存在进程内（内存 WeakMap），**不写入会话日志、profile 文件或插件状态文件**；重启 DSH 或重载插件后回到配置默认。不同会话互不影响。
 - 会话覆盖只影响插件自己的三个 GLM-only 提示段；不改变真实权限/沙盒/审批策略、写保护/`dsh-safety` 决策，也不改变其它会话。
 - 在非 GLM/智谱路由的会话中，命令仍可查看/保存覆盖（以及 `reset`/`help`），但 `status` 和确认信息会明确说明提示段对本会话不生效，不误导用户以为改变了当前模型行为。
-- **FR-1 的 `text-content`**：它是进程级上游 `pi-ai` 文件补丁，状态会如实显示（`applied`/`missing`/`unsupported`/`not-found` 及 origin/pi-ai 版本），但不能通过 `/glm-fix` 按会话即时开关。`/glm-fix text-content on|off` 返回明确说明，不修改任何状态或上游文件。需要全局开关时，修改插件配置 `textContentCompat` 并重载/重启，或使用 `scripts/patch-pi-ai.mjs apply|revert`（会先备份/再还原上游文件）。插件不会伪装关闭或擅自改 profile/上游文件。
+- **FR-1 的 `text-content`**：它是进程级上游 `pi-ai` 文件补丁，状态会如实显示（`applied`/`missing`/`unsupported`/`not-found` 及 origin/pi-ai 版本）。`/glm-fix text-content apply|revert`（`on|off` 别名）是显式的**全局**上游操作：复用检测、备份、回滚和失败保护，不改 profile/权限/其它插件，不是会话级热切换，结果会提示重启 DSH（插件不会自动重启）。`/glm-fix on|off`、`reset`、`status` 不会隐式应用或回退补丁。新安装默认 `autoPatchUpstream: true` 会在激活时自动应用/回退；显式 `false` 仍为 opt-out，此时只诊断并提示。
 - 命令的 `status`/`help` 与所有提示项只对插件注入的 GLM/智谱提示生效；读取内容/工具调用的其它行为不受影响。
 
 ## FR-11：direct 与 PTC/Code Mode 提示适配
@@ -318,17 +322,18 @@ DSH 的 PTC preset 在顶层只声明 `run_code`，其他工具是 `run_code` �
 - 已独立验证 `@earendil-works/pi-ai` `1.9.1`、`1.10.0`、`1.11.0` 的 user 分支可匹配、可应用/回滚；布局改变时仍返回 `unsupported` 而不写文件。
 - `package.json` 增加了可选的 `@earendil-works/pi-ai` peer（`peerDependenciesMeta.optional: true`），仅用于 DSH 进程内的解析探测；实际依赖仍由 DSH 安装提供。
 
-### `autoPatchUpstream` 默认值评估
+### `autoPatchUpstream` 默认值（FR-15）
 
-本轮**保持 `autoPatchUpstream: false`（opt-in）**，没有改变默认自动改写上游文件的行为，原因如下：
+2026-12-25 用户确认采用“默认自动应用 + 显式全局补丁命令”方案，取代 FR-12 阶段保持 opt-in 的评估：
 
-- 原 FR-3 明确要求自动修补默认关闭；自动修改 `node_modules`/打包运行时可能带来权限、校验、安全与回滚风险，且在 Windows Desktop 的 `.asar` 或只读安装中不可控。
-- 若默认自动应用，会把“安装插件”变成“由插件主动改写上游包”，在存在多副本或更新覆盖时难以让用户预期；应保留显式确认。
-- 为保证 FR-1 的可用性，插件在安装文档、启动日志、`/glm-fix status` 中明确告知需要执行 `apply` 或设置 `autoPatchUpstream: true`，不再让人误以为安装即已修复；`/glm-fix status` 会给出目标文件、运行时解析与 `applied` 的局限说明。
+- **新安装默认 `autoPatchUpstream: true`**（schema 与 bundle `cordis.patch.yml` 均已改为 true）。当 `textContentCompat: true` 且补丁缺失时，激活自动调用现有 `applyPiAiPatch`：先检测、备份、原子写入、幂等，失败不破坏文件；补丁已存在（包括手工/legacy 补丁）时不重复写入。`textContentCompat: false` 且 `autoPatchUpstream: true` 时，激活按既有逻辑尝试回退。
+- **显式 `autoPatchUpstream: false` 保持 opt-out**：不自动写上游文件，只报告 `missing`/诊断并提示手动 apply 或显式命令。
+- **运行进程提示**：文件 `applied` 不等于当前进程已加载补丁。若补丁在本进程启动后写入（包括自动应用或 `/glm-fix text-content apply`），启动日志、status 文件、`/glm-fix status` 和命令结果都会提示重启 DSH；插件不会自动重启。
+- **安全边界**：自动/命令应用遇到 `unsupported`、`not-found`、不可写或位于 `.asar` 内的目标时会给出诊断并拒绝写入，文件保持不变；`upstreamPiAiFile` 显式覆盖仍优先。命令行 `scripts/patch-pi-ai.mjs apply` 仍是可用的故障排查/自动化入口，但不再是正常使用的必需步骤。
 
 ### Windows/Desktop 注意
 
-本轮在 Termux/Android 上完成实现与隔离测试；**Windows + DSH `0.3.0-rc.3` 未实测**。如果 pi-ai 位于打包后的 `.asar` 或只读目录中，诊断会报告 `.asar`/不可写/副本或解析不一致；可将 `upstreamPiAiFile` 指向实际可写且被加载的副本，或由平台侧提供可更新的安装/打包路径。补丁在本进程启动后写入时，需要重启 DSH 后再验证；不能用 `applied` 代替运行进程验证。
+本轮在 Termux/Android 上完成实现与隔离测试；**Windows + DSH `0.3.0-rc.3` 未实测**。获得环境后需验证默认自动应用、`/glm-fix text-content apply|revert` 与重启提示。如果 pi-ai 位于打包后的 `.asar` 或只读目录中，诊断会报告 `.asar`/不可写/副本或解析不一致；可将 `upstreamPiAiFile` 指向实际可写且被加载的副本，或由平台侧提供可更新的安装/打包路径。补丁在本进程启动后写入时，需要重启 DSH 后再验证；不能用 `applied` 代替运行进程验证。
 
 ## FR-13：GLM-4.7-Flash / GLM-4.6V-Flash 与思考过程
 
@@ -402,7 +407,7 @@ DSH 的 PTC preset 在顶层只声明 `run_code`，其他工具是 `run_code` �
     - `/glm-fix status` 显示当前路由、三个提示项的生效值与来源、`text-content` 的全局补丁状态；
     - `/glm-fix off` 后下一次模型请求不再带三个插件提示段（其它会话不受影响）；`/glm-fix on` 恢复；
     - `/glm-fix readonly-command off` 等按项开关、`/glm-fix all on|off`、`/glm-fix reset`；
-    - `/glm-fix text-content off` 返回全局补丁说明且不改状态/文件；
+    - `/glm-fix text-content apply|revert`（`on|off` 别名）会显式全局应用/回退补丁并提示重启；它不改变会话提示覆盖，`/glm-fix on|off`、`reset`、`status` 也不会隐式应用/回退补丁；
     - 未知参数（如 `/glm-fix bogus on`）返回错误且状态不变；
     - 在非 GLM/智谱路由会话中运行命令，提示段不会生效且输出明确说明。
 14. 隔离/新 profile 中从公开来源安装（`github:pythonWsr/dsh-glm-termux-fix` 或 tag tarball），确认 bundle 被选中、插件行可运行、`/glm-fix` 已注册；再按 tag 更新并确认版本变化。
@@ -412,9 +417,10 @@ DSH 的 PTC preset 在顶层只声明 `run_code`，其他工具是 `run_code` �
 18. **缺失 commands 服务降级**：在未组合 `dsh-commands` 的 profile（或隔离测试）中加载插件，确认日志/状态显示命令未注册但不报错，三个提示段与补丁仍工作。
 19. **依赖声明核对**：`package.json` 的 `peerDependencies`/`peerDependenciesMeta` 与 README“依赖与可选服务”一致；插件不依赖/不修改本地 preset `@local/dsh-preset-glm`、`dsh-glm-mode` 或 `dsh-agent-preset`，公开文件中无本地 preset 路径。
 20. **FR-12 诊断**：执行 `node scripts/patch-pi-ai.mjs diagnose` 与 `/glm-fix status`，确认显示目标 pi-ai 路径/版本/状态、运行时解析路径、其他副本、`autoPatchUpstream` 与警告；模拟自定义 `upstreamPiAiFile`、多副本与路径含 `.asar` 时输出准确，不修改文件。
-21. **FR-12 默认行为**：确认全新环境在 `autoPatchUpstream: false` 下安装不会自动改上游，并明确提示执行 `apply` 或开启自动修补；开启后重载/重启应备份并应用，`revert` 可还原；补丁在进程启动后写入时重启提示出现。
+21. **FR-15 默认自动应用**：在干净临时环境用默认配置安装/重启插件（不执行 CLI `apply`），确认 `autoPatchUpstream: true`、补丁从 `missing` 变为 `applied`、先创建备份、日志/`/glm-fix status` 提示需要重启 DSH；重启后确认 `glm-4-flash` 读取输入。显式 `autoPatchUpstream: false` 时不写上游并报告 `missing`；若已有 legacy 补丁，不重复写入。
 22. **FR-13 模型与思考**：确认文档/示例只使用 `glm-4.7-flash`、`glm-4.6v-flash`；错误 id `glm-4.6-vflash` 只作为错误示例出现；`low`/`medium`/`high` 描述为等价开启 thinking、`off` 可关闭、`reasoning_effort` 仅 GLM-5.2+；direct/PTC 与 `/glm-fix` 无回归。
 23. **FR-14 跨包**：本轮不修改 `dsh-glm-direct-mode`；按报告评估方案，待用户确认后再实施依赖/打包闭环。
+24. **FR-15 全局命令与失败保护**：`/glm-fix text-content apply|revert`（`on|off` 别名）应用/回退成功并提示全局作用域与重启、不改变会话提示项；对 unsupported、不可写、`.asar` 或 not-found 返回具体诊断且文件内容不变；`/glm-fix on|off`、`reset`、`status` 不隐式修改全局补丁。
 
 ## 已知限制
 
@@ -425,11 +431,11 @@ DSH 的 PTC preset 在顶层只声明 `run_code`，其他工具是 `run_code` �
 - 受限模式下的 `bash` 无法在本机运行是 Termux/Android 没有可用沙盒后端的真实行为；插件不会伪造沙盒或自动切换权限预设/审批策略。
 - 若审批提示被禁用（`approval/policy: never`），受限模式下 `bash` 升级审批与 `request_writable_path` 会被 DSH 拒绝；插件提示模型停止并说明，而不是绕过。`safety_ask` 使用 `dsh-safety` 独立通道，其可用性以该插件实际注册的工具为准。
 - `/glm-fix` 依赖 profile 中的 `@deepseek-ai/dsh-commands` 服务；缺少该服务时会安全跳过命令注册，提示/补丁功能仍工作。`/glm-fix` 的输出与覆盖只作用于当前会话的插件提示，不改变模型能力、权限或其它插件。
-- `/glm-fix` 的会话覆盖保存在进程内，重启 DSH 或重载插件后恢复配置默认；不持久化到会话日志。`text-content` 是全局上游补丁，不能通过命令按会话切换。
+- `/glm-fix` 的会话覆盖保存在进程内，重启 DSH 或重载插件后恢复配置默认；不持久化到会话日志。`text-content` 是全局上游补丁，不能按会话切换；只有显式的 `/glm-fix text-content apply|revert` 会修改全局上游文件。
 - 本机现有 `web` profile 中无法通过本插件会话自动切换权限预设，`/glm-fix` 也不能切换权限预设；需要在 GUI 中手动切换后验证相应模式行为。
 - npm 已发布（1.3.1 起）；当前版本由 tag 推送触发的 Trusted Publishing 工作流发布（若该工作流尚未完成，以 npm 页面实际版本为准）。DSH 0.3.0-rc.1 不会读取 `dsh-promotion.json`，社区索引是否采用该草案由各索引决定。R1~R4 属于 DSH 平台侧需求，不在本插件实现范围。
 - PTC/Code Mode 下的提示已与 `tools:ptc-only` 对齐，但 `glm-4-flash` 仍可能只输出工具调用文本而不产生 `run_code` 工具调用；这是模型能力限制，需按验证清单在新的/切换后的 PTC 会话手动确认。
-- `autoPatchUpstream` 保持默认 `false`：插件安装不会自动改写上游 pi-ai，需显式 `apply` 或配置开启；只检查到 `applied` 不能证明运行进程已加载补丁，必须结合运行时解析/副本诊断与重启状态。
+- 新安装默认 `autoPatchUpstream: true`，会在激活时改写上游 pi-ai（先备份、可回退；受 `textContentCompat` 控制）；不希望自动改写时请显式设为 `false`。只检查到 `applied` 不能证明运行进程已加载补丁，必须结合运行时解析/副本诊断与重启状态；插件不会自动重启 DSH。
 - Windows / DSH `0.3.0-rc.3` / Desktop `.asar` 环境未在 Termux 上实测；`import.meta.resolve` 解析探测可帮助定位副本但不等同于运行时模块加载证明；如位于 `.asar` 或只读位置，需设置 `upstreamPiAiFile` 或由平台侧处理。
 - FR-13 的模型 id/thinking 行为由用户 profile 和 DSH/pi-ai 负责，本插件只更新文档，不改写 reasoning 或 provider 参数；FR-14 的 direct-mode 跨包修改尚未确认和实施。
 - 未提供独立 UI 面板；状态通过日志、`status.json` 和命令行输出查看。

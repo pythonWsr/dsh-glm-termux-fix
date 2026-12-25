@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.6.0 - 2026-12-25
+
+### Added
+
+- FR-15: `/glm-fix text-content apply` and `/glm-fix text-content revert`
+  (`on`/`off` are aliases) explicitly apply or revert the global upstream
+  pi-ai patch. They reuse the existing detection, backup, rollback and
+  failure-protected write path, report that the operation is global and
+  affects every session using that pi-ai, and remind the user to restart DSH
+  (never restarting it automatically). The command never edits profile
+  configuration, permission policy or other plugins.
+- Restart visibility: when the plugin writes/reverts the patch during the
+  current process (automatic activation or an explicit `/glm-fix` command),
+  status/commands/logs keep the "restart DSH" reminder even when filesystem
+  timestamp granularity makes the file mtime ambiguous. A separate CLI
+  process relies on its own activation/status diagnostics.
+- The patch operation result now records its backup path in the plugin state
+  during automatic activation as well, preserving rollback after an
+  automatic apply.
+
+### Changed
+
+- FR-15 default: `autoPatchUpstream` now defaults to `true` in the schema and
+  bundle `cordis.patch.yml`, so a new install applies the pi-ai patch during
+  activation when `textContentCompat: true` (after taking a pristine backup).
+  Explicit `autoPatchUpstream: false` remains an opt-out and only diagnoses/
+  reports the missing patch. An already patched file (including a manual/
+  legacy patch) is not rewritten.
+- Write safety: targets inside `.asar`, non-writable targets, and
+  unrecognized layouts are blocked with diagnostics and the file remains
+  unchanged; the CLI now reports failure when an apply/revert returns an
+  error.
+- `/glm-fix on|off`, `/glm-fix reset` and `/glm-fix status` remain
+  prompt-override/read-only operations and do not implicitly apply or revert
+  the global pi-ai patch. `/glm-fix help` and `status` explain the global
+  scope and restart requirement.
+- README, command help and verification notes updated; command-line
+  `scripts/patch-pi-ai.mjs apply` is no longer required for normal use.
+- Windows/DSH 0.3.0-rc.3 behavior remains unverified in this release.
+
 ## 1.5.0 - 2026-12-23
 
 ### Added

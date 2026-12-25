@@ -11,4 +11,7 @@
         readOnlyCommandExecution: true
         permissionModeGuidance: true
         diagnostics: true
-        autoPatchUpstream: false
+        # New installs apply the pi-ai text-content patch automatically. Set
+        # false here (or in the user patch layer) to opt out; the plugin will
+        # only diagnose and report the missing patch in that case.
+        autoPatchUpstream: true

@@ -8,7 +8,10 @@
  *      place that can change this: the `llm/stream` request is frozen and the
  *      `openai-completions` protocol has no compat switch for it. The plugin
  *      therefore reports the patch state honestly and never pretends to apply
- *      it when `autoPatchUpstream` is off.
+ *      it when `autoPatchUpstream` is explicitly off. A fresh install defaults
+ *      to applying the patch during activation (with a backup); restart DSH
+ *      after a write because a file-level `applied` state does not prove the
+ *      already-running process loaded the patched module.
  *   2. FR-2: a `systemPrompt` section, emitted only for GLM/Zhipu routes, that
  *      tells the model to call `read` instead of speculating about permissions.
  *   3. FR-4: a second GLM-only `systemPrompt` section that tells the model to
@@ -129,8 +132,8 @@ export const Config = z.object({
     .description('Optional extra text appended to the permission-mode section in PTC/Code Mode. The mode-aware PTC guidance is always generated; use this for project-specific additions.'),
   diagnostics: z.boolean().default(true)
     .description('Write activation and patch-state diagnostics to the DSH log. Warnings about a missing or unrecognized patch remain visible.'),
-  autoPatchUpstream: z.boolean().default(false)
-    .description('Allow this plugin to automatically apply or revert the pi-ai patch on activation. Off by default. A pristine backup is written before the first change.'),
+  autoPatchUpstream: z.boolean().default(true)
+    .description('Apply the pi-ai patch automatically on activation when textContentCompat is on (and restore the original when textContentCompat is off). Defaults to on for new installs; set false to opt out. A pristine backup is written before the first change; restart DSH after a write.'),
   upstreamPiAiFile: z.string().default('')
     .description('Optional explicit path to the installed pi-ai dist/api/openai-completions.js. Empty auto-detects from the running DSH installation.'),
   glmProviderNames: z.array(z.string()).default([...DEFAULT_GLM_PROVIDERS])
@@ -204,7 +207,7 @@ function resolveConfig(raw) {
     permissionModeHint: typeof input.permissionModeHint === 'string' ? input.permissionModeHint : '',
     permissionModeHintPtc: typeof input.permissionModeHintPtc === 'string' ? input.permissionModeHintPtc : '',
     diagnostics: input.diagnostics !== false,
-    autoPatchUpstream: input.autoPatchUpstream === true,
+    autoPatchUpstream: input.autoPatchUpstream !== false,
     upstreamPiAiFile: typeof input.upstreamPiAiFile === 'string' ? input.upstreamPiAiFile : '',
     glmProviderNames: Array.isArray(input.glmProviderNames)
       ? input.glmProviderNames.filter((entry) => typeof entry === 'string' && entry.length > 0)
@@ -352,6 +355,8 @@ export function apply(ctx, rawConfig) {
   let patchOrigin = null
   let resolvedFile = null
   let resolvedVersion = null
+  let backupPathForState = previousState.backupPath ?? null
+  let patchTouchedInThisProcess = false
   try {
     const resolved = resolvePiAiFile({ file: config.upstreamPiAiFile, stateDir })
     resolvedFile = resolved.file
@@ -376,9 +381,12 @@ export function apply(ctx, rawConfig) {
             const result = applyPiAiPatch(resolved.file, { stateDir, version: resolved.version })
             info = inspectPiAiPatch(resolved.file)
             if (result.changed) {
+              backupPathForState = result.backupPath ?? backupPathForState
+              patchTouchedInThisProcess = true
               logInfo(
                 `dsh-glm-termux-fix: applied pi-ai text-content patch `
-                + `(pi-ai ${resolved.version ?? 'unknown'}, backup=${result.backupPath ?? 'none'}); restart DSH if this process already loaded pi-ai`,
+                + `(pi-ai ${resolved.version ?? 'unknown'}, backup=${result.backupPath ?? 'none'}). `
+                + 'This is a global upstream file change; restart DSH before relying on it in the running process',
               )
             } else {
               logWarn(
@@ -406,9 +414,11 @@ export function apply(ctx, rawConfig) {
           })
           info = inspectPiAiPatch(resolved.file)
           if (result.changed) {
+            backupPathForState = result.backupPath ?? backupPathForState
+            patchTouchedInThisProcess = true
             logInfo(
               'dsh-glm-termux-fix: textContentCompat is off; restored the original pi-ai user branch '
-              + '(restart DSH if this process already loaded pi-ai)',
+              + '(global upstream change; restart DSH before relying on it in the running process)',
             )
           } else {
             logWarn(
@@ -444,19 +454,26 @@ export function apply(ctx, rawConfig) {
   } catch (error) {
     logWarn(`dsh-glm-termux-fix: pi-ai diagnostics failed: ${errorText(error)}`)
   }
+  const activationWarnings = [...(activationDiagnostics?.warnings ?? [])]
+  if (patchTouchedInThisProcess && !activationWarnings.some((warning) => /restart DSH/i.test(warning))) {
+    activationWarnings.push('This process wrote the pi-ai patch; restart DSH before relying on it in the running process.')
+  }
   status.patch = {
     state: patchState,
     origin: patchOrigin,
     file: resolvedFile,
     piAiVersion: resolvedVersion,
     autoPatchUpstream: config.autoPatchUpstream,
+    backupPath: backupPathForState,
     source: activationDiagnostics?.target?.source ?? null,
     runtime: activationDiagnostics?.runtime ?? null,
     copies: activationDiagnostics?.copies ?? [],
-    warnings: activationDiagnostics?.warnings ?? [],
+    warnings: activationWarnings,
+    modifiedAfterProcessStart: activationDiagnostics?.target?.modifiedAfterProcessStart === true || patchTouchedInThisProcess,
+    restartRequired: activationDiagnostics?.target?.modifiedAfterProcessStart === true || patchTouchedInThisProcess,
   }
   if (activationDiagnostics !== null) {
-    for (const warning of activationDiagnostics.warnings) {
+    for (const warning of activationWarnings) {
       logWarn(`dsh-glm-termux-fix: pi-ai diagnostic: ${warning}`)
     }
   }
@@ -480,7 +497,8 @@ export function apply(ctx, rawConfig) {
         source: target.source,
         insideAsar: target.insideAsar,
         fileWritable: target.fileWritable,
-        modifiedAfterProcessStart: target.modifiedAfterProcessStart,
+        modifiedAfterProcessStart: target.modifiedAfterProcessStart === true || patchTouchedInThisProcess,
+        restartRequired: target.modifiedAfterProcessStart === true || patchTouchedInThisProcess,
         runtime: diagnostics.runtime,
         copies: diagnostics.copies,
         warnings: diagnostics.warnings,
@@ -505,18 +523,219 @@ export function apply(ctx, rawConfig) {
     }
   }
 
+  const diagnosticNote = (diagnostics) => {
+    if (diagnostics === null || diagnostics === undefined || !Array.isArray(diagnostics.warnings) || diagnostics.warnings.length === 0) {
+      return ''
+    }
+    return `\n诊断: ${diagnostics.warnings.join('; ')}`
+  }
+
+  const refreshPatchStateAndStatus = (backupPath) => {
+    const diagnostics = diagnosePiAiPatch({
+      file: config.upstreamPiAiFile,
+      stateDir,
+      expectApplied: config.textContentCompat,
+      autoPatchUpstream: config.autoPatchUpstream,
+    })
+    const target = diagnostics.target
+    try {
+      const current = readState(stateDir) ?? previousState
+      writeState(stateDir, {
+        ...current,
+        pluginVersion: packageVersion,
+        updatedAt: new Date().toISOString(),
+        lastFile: target.file ?? current.lastFile ?? null,
+        piAiVersion: target.version ?? current.piAiVersion ?? null,
+        patchState: target.state,
+        patchOrigin: target.origin,
+        appliedByPlugin: target.state === 'applied' && target.origin === 'plugin',
+        backupPath: backupPath ?? current.backupPath ?? null,
+      })
+    } catch (error) {
+      logWarn(`dsh-glm-termux-fix: could not update patch state after /glm-fix: ${errorText(error)}`)
+    }
+    status.patch = {
+      state: target.state,
+      origin: target.origin,
+      file: target.file,
+      piAiVersion: target.version,
+      autoPatchUpstream: config.autoPatchUpstream,
+      backupPath: backupPath ?? status.patch?.backupPath ?? previousState.backupPath ?? null,
+      source: target.source,
+      runtime: diagnostics.runtime,
+      copies: diagnostics.copies,
+      warnings: diagnostics.warnings,
+      modifiedAfterProcessStart: diagnostics.target.modifiedAfterProcessStart === true || patchTouchedInThisProcess,
+      restartRequired: diagnostics.target.modifiedAfterProcessStart === true || patchTouchedInThisProcess,
+    }
+    try {
+      writeStatus(stateDir, status)
+    } catch (error) {
+      logWarn(`dsh-glm-termux-fix: could not update status after /glm-fix: ${errorText(error)}`)
+    }
+    return diagnostics
+  }
+
+  const blockedGlobalPatchReason = (diagnostics, action) => {
+    const target = diagnostics.target
+    if (target.file === null) {
+      return {
+        kind: 'error',
+        text: `无法定位 @earendil-works/pi-ai，未执行全局 ${action}。可设置 upstreamPiAiFile。${diagnosticNote(diagnostics)}`,
+      }
+    }
+    if (target.insideAsar) {
+      return {
+        kind: 'error',
+        text: `目标 pi-ai 位于 .asar 归档内（${target.file}）；全局 ${action} 拒绝写入，文件保持不变。${diagnosticNote(diagnostics)}`,
+      }
+    }
+    if (target.fileWritable === false) {
+      return {
+        kind: 'error',
+        text: `目标 pi-ai 不可写（${target.file}）；全局 ${action} 拒绝写入，文件保持不变。${diagnosticNote(diagnostics)}`,
+      }
+    }
+    if (target.state === 'unsupported') {
+      return {
+        kind: 'error',
+        text: `pi-ai 布局无法识别（${target.file}）；文件保持不变。${diagnosticNote(diagnostics)}`,
+      }
+    }
+    return null
+  }
+
+  const applyGlobalTextContentPatch = () => {
+    let diagnostics = diagnosePiAiPatch({
+      file: config.upstreamPiAiFile,
+      stateDir,
+      expectApplied: true,
+      autoPatchUpstream: config.autoPatchUpstream,
+    })
+    const target = diagnostics.target
+    if (target.file !== null && target.state === 'applied') {
+      return {
+        kind: 'success',
+        text: `pi-ai 补丁已全局应用（${target.file}，origin=${target.origin ?? 'unknown'}）；本次未修改文件。`
+          + `这是全局上游文件操作，影响所有使用该 pi-ai 的会话，不是会话级切换。`
+          + `文件状态不能证明当前 DSH 进程已加载该副本；如补丁是在本进程启动后写入的，请重启 DSH 后再验证（不会自动重启）。`
+          + diagnosticNote(diagnostics),
+      }
+    }
+    const blocked = blockedGlobalPatchReason(diagnostics, 'apply')
+    if (blocked !== null) return blocked
+    if (target.state !== 'missing') {
+      return {
+        kind: 'error',
+        text: `pi-ai 补丁状态为 ${target.state}，未执行 apply。${diagnosticNote(diagnostics)}`,
+      }
+    }
+    let result
+    try {
+      result = applyPiAiPatch(target.file, { stateDir, version: target.version })
+    } catch (error) {
+      result = { changed: false, error: errorText(error), state: 'error' }
+    }
+    if (!result.changed) {
+      diagnostics = diagnosePiAiPatch({
+        file: config.upstreamPiAiFile,
+        stateDir,
+        expectApplied: true,
+        autoPatchUpstream: config.autoPatchUpstream,
+      })
+      return {
+        kind: 'error',
+        text: `全局 pi-ai 补丁应用失败：${result.error ?? result.state}；文件保持不变或已由原有保护回滚。`
+          + diagnosticNote(diagnostics),
+      }
+    }
+    patchTouchedInThisProcess = true
+    diagnostics = refreshPatchStateAndStatus(result.backupPath)
+    return {
+      kind: 'success',
+      text: `已全局应用 pi-ai 补丁（${target.file}，pi-ai ${target.version ?? 'unknown'}；备份: ${result.backupPath ?? 'none'}）。`
+        + `这是全局上游文件操作，影响所有使用该 pi-ai 的会话，不是按会话切换。`
+        + `补丁在本次 DSH 进程运行期间写入，当前进程可能仍加载旧模块；请重启 DSH 后再验证（不会自动重启）。`
+        + diagnosticNote(diagnostics),
+    }
+  }
+
+  const revertGlobalTextContentPatch = () => {
+    let diagnostics = diagnosePiAiPatch({
+      file: config.upstreamPiAiFile,
+      stateDir,
+      expectApplied: true,
+      autoPatchUpstream: config.autoPatchUpstream,
+    })
+    const target = diagnostics.target
+    if (target.file === null) {
+      return {
+        kind: 'error',
+        text: `无法定位 @earendil-works/pi-ai，未执行全局 revert。可设置 upstreamPiAiFile。${diagnosticNote(diagnostics)}`,
+      }
+    }
+    if (target.state === 'unsupported') {
+      return {
+        kind: 'error',
+        text: `pi-ai 布局无法识别（${target.file}）；文件保持不变。${diagnosticNote(diagnostics)}`,
+      }
+    }
+    if (target.state !== 'applied') {
+      return {
+        kind: 'success',
+        text: `pi-ai 补丁当前未应用（状态 ${target.state}），无需全局回退；本次未修改文件。${diagnosticNote(diagnostics)}`,
+      }
+    }
+    const blocked = blockedGlobalPatchReason(diagnostics, 'revert')
+    if (blocked !== null) return blocked
+    const currentState = readState(stateDir) ?? {}
+    let result
+    try {
+      result = revertPiAiPatch(target.file, {
+        stateDir,
+        backupPath: currentState.backupPath ?? previousState.backupPath,
+      })
+    } catch (error) {
+      result = { changed: false, error: errorText(error), state: 'error' }
+    }
+    if (!result.changed) {
+      diagnostics = diagnosePiAiPatch({
+        file: config.upstreamPiAiFile,
+        stateDir,
+        expectApplied: true,
+        autoPatchUpstream: config.autoPatchUpstream,
+      })
+      return {
+        kind: 'error',
+        text: `全局 pi-ai 补丁回退失败：${result.error ?? result.state}；文件保持不变或已由原有保护回滚。`
+          + diagnosticNote(diagnostics),
+      }
+    }
+    patchTouchedInThisProcess = true
+    diagnostics = refreshPatchStateAndStatus(result.backupPath)
+    return {
+      kind: 'success',
+      text: `已全局回退 pi-ai 补丁（${target.file}，pi-ai ${target.version ?? 'unknown'}；备份/原始文件记录: ${result.backupPath ?? 'none'}）。`
+        + `这是全局上游文件操作，影响所有使用该 pi-ai 的会话，不是按会话切换。`
+        + `原文件在本次 DSH 进程运行期间恢复，当前进程可能仍加载旧模块；请重启 DSH 后再验证（不会自动重启）。`
+        + diagnosticNote(diagnostics),
+    }
+  }
+
   // Register /glm-fix only when this composition has the optional commands
   // service; profiles without it keep all prompt and patch features.
   ctx.inject(['commands'], (commandCtx) => {
     commandCtx.effect(() => commandCtx.commands.register({
       name: 'glm-fix',
-      description: 'Show or change GLM fix prompt features for this session',
-      input: { hint: '[status|on|off|reset|help|<feature> on|off]' },
+      description: 'Show or change GLM fix prompt features for this session, or explicitly manage the global pi-ai patch',
+      input: { hint: '[status|on|off|reset|help|<feature> on|off|text-content apply|revert]' },
       handler: createGlmFixCommandHandler({
         config,
         isGlmRoute,
         getPatchStatus,
         getToolNames: (agent) => toolNamesForAgent(ctx, agent),
+        applyTextContentPatch: applyGlobalTextContentPatch,
+        revertTextContentPatch: revertGlobalTextContentPatch,
       }),
     }), 'dsh-glm-termux-fix: /glm-fix command')
     status.command = { name: 'glm-fix', registered: true }
@@ -540,6 +759,7 @@ export function apply(ctx, rawConfig) {
       patchState,
       patchOrigin,
       appliedByPlugin: patchState === 'applied' && patchOrigin === 'plugin',
+      backupPath: backupPathForState,
     })
     writeStatus(stateDir, status)
     if (config.diagnostics) {

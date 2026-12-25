@@ -68,7 +68,10 @@ if (command === 'apply') {
     result.stateAfter = outcome.state
     result.originAfter = outcome.origin
     if (outcome.backupPath) result.backupPath = outcome.backupPath
-    if (outcome.error) result.error = outcome.error
+    if (outcome.error) {
+      result.error = outcome.error
+      result.ok = false
+    }
     if (outcome.state === 'unsupported') result.ok = false
   }
 } else if (command === 'revert' || command === 'restore') {
@@ -86,7 +89,10 @@ if (command === 'apply') {
     result.stateAfter = outcome.state
     result.originAfter = outcome.origin
     if (outcome.backupPath) result.backupPath = outcome.backupPath
-    if (outcome.error) result.error = outcome.error
+    if (outcome.error) {
+      result.error = outcome.error
+      result.ok = false
+    }
     if (outcome.state === 'unsupported') result.ok = false
   }
 }

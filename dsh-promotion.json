@@ -7,11 +7,12 @@
     "GLM misreads permission or sandbox messages and asks the user to run read-only checks instead of using tools.",
     "The user wants to toggle only this session's prompt features with /glm-fix without editing profile files.",
     "The GLM route runs under a PTC/Code Mode preset whose only top-level tool is run_code and whose real tools are SDK bindings.",
-    "A Windows/Desktop install has multiple pi-ai copies or an asar-packaged copy, so file-level patch status alone is not enough to diagnose the active runtime."
+    "A Windows/Desktop install has multiple pi-ai copies or an asar-packaged copy, so file-level patch status alone is not enough to diagnose the active runtime.",
+    "A new install should repair the pi-ai text-content patch without a command-line apply step, while keeping explicit opt-out and a visible restart requirement."
   ],
   "differentiators": [
     "Focused on the concrete DSH 0.3.0-rc.1 and pi-ai 1.10.0 compatibility gaps rather than a generic prompt pack.",
-    "The upstream pi-ai patch is detectable, backed up, reversible, and never stacked on the existing manual patch.",
+    "The upstream pi-ai patch is detectable, backed up, reversible, applied by default on new installs (opt-out available), and never stacked on the existing manual patch.",
     "Prompt guidance is generated from the session's real sandbox mode and approval policy; /glm-fix overrides are session-isolated and process-memory only.",
     "Prompt guidance detects direct versus PTC/Code Mode tool presentation and uses run_code/tools.* instructions only when the declared tool list requires them."
   ],

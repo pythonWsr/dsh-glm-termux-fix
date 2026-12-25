@@ -290,6 +290,55 @@ No API keys, credentials, or file contents are reproduced here.
 - Windows/DSH `0.3.0-rc.3`/Desktop `.asar` behavior was not tested in this
   environment; the diagnostics intentionally report that as unverified.
 
+## 1.6.0 (2026-12-25)
+
+- FR-15 defaults: the schema reports `autoPatchUpstream: true`, and the bundle
+  `cordis.patch.yml` sets `autoPatchUpstream: true`. A clean temporary
+  environment (pi-ai 1.11.0 copy, no explicit config key) was activated with
+  no command-line `apply`: the plugin detected `missing`, created one backup,
+  applied the patch (`state: applied`, `origin: plugin`), wrote the backup
+  path into plugin state, reported the runtime resolution as matching, and
+  emitted both a log message and `/glm-fix status`/status-file restart hint
+  ("restart DSH before relying on it in the running process").
+- Explicit opt-out: with `autoPatchUpstream: false`, the same unpatched copy
+  stayed byte-identical, the patch state remained `missing`, and diagnostics/
+  warnings told the user to apply it or enable automatic application.
+- Legacy patch: a manually patched pi-ai copy stayed byte-identical
+  (`state: applied`, `origin: legacy`); automatic application did not stack a
+  second patch or create a new backup.
+- Explicit global commands: `/glm-fix text-content apply` changed the clean
+  copy to `applied` with a backup and explicitly stated global scope and the
+  DSH restart requirement; `/glm-fix text-content revert` restored the
+  original bytes and `missing`; `on`/`off` aliases behaved the same way.
+  The commands did not create session prompt overrides.
+- Prompt-only commands: `/glm-fix on`, `off`, and `reset` changed only the
+  in-memory prompt overrides; the upstream file remained byte-identical. When
+  a legacy patch was present, `/glm-fix off` did not revert it.
+- Failure safety: unsupported layouts, a read-only target, and an explicit
+  target under an `app.asar` path each remained byte-identical; activation and
+  `/glm-fix text-content apply` returned specific warnings/errors (`.asar`,
+  non-writable, unrecognized layout). No partial write was observed.
+- The direct/PTC prompt paths, `/glm-fix` session-scope handling, and the
+  existing `autoPatchUpstream: false` diagnostic behavior were not changed;
+  the prior 1.5.0 tests remain relevant. `safety_check` passed after the code
+  and profile-compatible configuration changes.
+- Live local-link profile reload: the plugin reported version `1.6.0`,
+  `autoPatchUpstream: true`, patch state `applied` / `origin: legacy`, no
+  restart requirement (the existing legacy patch was not rewritten), and the
+  `/glm-fix` command registered.
+- CLI check on a temporary pi-ai 1.11.0 copy: `apply` and `revert` succeeded;
+  applying to a path under `.asar` exited non-zero with a `.asar` error and
+  left the file unchanged.
+- Not-found path: an isolated activation with no pi-ai package and no explicit
+  override reported `not-found`, listed the attempted locations, and
+  `/glm-fix text-content apply` returned a "cannot locate" error without
+  modifying anything.
+- The direct GLM route was re-checked after the 1.6.0 reload: a request to read
+  a newly created random-token file produced a direct `read` tool call and the
+  correct answer; the existing PTC model limitation is unchanged.
+- Windows/DSH `0.3.0-rc.3` default auto-apply, global commands and restart
+  hints were not tested in a Windows environment.
+
 ## Patch and rollback checks
 
 ```text
